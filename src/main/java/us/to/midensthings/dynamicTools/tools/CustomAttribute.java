@@ -1,11 +1,13 @@
 package us.to.midensthings.dynamicTools.tools;
 
+import io.papermc.paper.persistence.PersistentDataContainerView;
 import org.bukkit.NamespacedKey;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import us.to.midensthings.dynamicTools.DynamicTools;
 import us.to.midensthings.dynamicTools.compat.ReliqueCompat;
@@ -34,6 +36,9 @@ import java.util.Set;
 public record CustomAttribute(String id, NamespacedKey key, boolean displayOnTools, String displayName,
                               double defaultValue, double defaultMultiplier, Set<ToolType> validToolTypes) {
     private static final DynamicTools plugin = DynamicTools.getPlugin(DynamicTools.class);
+    // Doubles first, since that's what DynamicTools writes
+    private static final List<PersistentDataType<?, ? extends Number>> NUMBER_TYPES = List.of(PersistentDataType.DOUBLE,
+            PersistentDataType.FLOAT, PersistentDataType.LONG, PersistentDataType.INTEGER, PersistentDataType.SHORT, PersistentDataType.BYTE);
 
     /***
      * A material's value and multiplier for an attribute.
@@ -96,28 +101,28 @@ public record CustomAttribute(String id, NamespacedKey key, boolean displayOnToo
     }
 
     /***
-     * Gets the total value of this attribute across what an entity is using: the tools it holds in its main hand,
-     * the armor it's wearing and, if Relique is installed, its equipped relics. Like vanilla attributes, a tool only
-     * counts in the slot it gives its stats in, so a helmet held in the main hand or a sword in an armor slot doesn't
-     * add anything. Any relic with the attribute counts, whether or not it's a DynamicTools item.
+     * Gets the total value of this attribute for an entity: the tools it holds in its main hand, the armor it's
+     * wearing, its equipped relics if Relique is installed, and the amount plugins have added to the entity itself
+     * with {@link #addValue(LivingEntity, double)}. Like vanilla attributes, a tool only counts in the slot it gives
+     * its stats in, so a helmet held in the main hand or a sword in an armor slot doesn't add anything. Any relic with
+     * the attribute counts, whether or not it's a DynamicTools item.
      * On Folia, call this on the entity's thread.
      * @param entity a player or any other entity that can hold and wear items
-     * @return the sum of the attribute's values, or 0 if none of the items have it
+     * @return the sum of the attribute's values, or 0 if nothing gives it
      */
     public double getValue(LivingEntity entity) {
+        double total = getEntityValue(entity);
         EntityEquipment equipment = entity.getEquipment();
-        if (equipment == null) {
-            return 0;
-        }
-        double total = 0;
-        for (EquipmentSlot slot : EquipmentSlot.values()) {
-            if (!entity.canUseEquipmentSlot(slot)) {
-                continue;
-            }
-            ItemStack item = equipment.getItem(slot);
-            ToolType toolType = getToolType(item);
-            if (toolType != null && toolType.getAttributeSlot().test(slot)) {
-                total += getValue(item);
+        if (equipment != null) {
+            for (EquipmentSlot slot : EquipmentSlot.values()) {
+                if (!entity.canUseEquipmentSlot(slot)) {
+                    continue;
+                }
+                ItemStack item = equipment.getItem(slot);
+                ToolType toolType = getToolType(item);
+                if (toolType != null && toolType.getAttributeSlot().test(slot)) {
+                    total += getValue(item);
+                }
             }
         }
         if (plugin.isReliqueEnabled()) {
@@ -129,14 +134,92 @@ public record CustomAttribute(String id, NamespacedKey key, boolean displayOnToo
     }
 
     /***
+     * Adds to the amount of this attribute an entity has on its own, on top of what its items give. It's stored in the
+     * entity's persistent data container under the attribute's key, so it stays after logging out and restarts.
+     * The amount is shared by every plugin, so there's no way to set it: add an amount, and remove the same amount
+     * with {@link #removeValue(LivingEntity, double)} when it should end, so other plugins' amounts stay.
+     * On Folia, call this on the entity's thread.
+     * @param amount the amount to add, which can be negative to lower the attribute
+     */
+    public void addValue(LivingEntity entity, double amount) {
+        if (amount == 0 || !Double.isFinite(amount)) {
+            return;
+        }
+        PersistentDataContainer pdc = entity.getPersistentDataContainer();
+        double total = getEntityValue(entity) + amount;
+        // Removed once everything that was added is removed again, ignoring floating point leftovers
+        if (Math.abs(total) < 1.0E-9) {
+            pdc.remove(key);
+        } else {
+            pdc.set(key, PersistentDataType.DOUBLE, total);
+        }
+    }
+
+    /***
+     * Removes an amount added with {@link #addValue(LivingEntity, double)}.
+     * On Folia, call this on the entity's thread.
+     * @param amount the amount to remove
+     */
+    public void removeValue(LivingEntity entity, double amount) {
+        addValue(entity, -amount);
+    }
+
+    /***
+     * @return the amount of this attribute plugins have added to the entity itself, not counting its items
+     */
+    public double getEntityValue(LivingEntity entity) {
+        return readNumber(entity.getPersistentDataContainer());
+    }
+
+    /***
+     * Adds to the amount of a custom attribute an entity has on its own. See {@link #addValue(LivingEntity, double)}.
+     * @param id the attribute's ID in custom-attributes.yml
+     * @return false if there's no attribute with that ID
+     */
+    public static boolean addValue(LivingEntity entity, String id, double amount) {
+        CustomAttribute attribute = plugin.getCustomAttributes().get(id);
+        if (attribute == null) {
+            return false;
+        }
+        attribute.addValue(entity, amount);
+        return true;
+    }
+
+    /***
+     * Removes an amount added with {@link #addValue(LivingEntity, String, double)}.
+     * @param id the attribute's ID in custom-attributes.yml
+     * @return false if there's no attribute with that ID
+     */
+    public static boolean removeValue(LivingEntity entity, String id, double amount) {
+        return addValue(entity, id, -amount);
+    }
+
+    /***
      * @return the value of this attribute stored on the item, or 0 if it doesn't have one
      */
     public double getValue(ItemStack item) {
         if (item == null || item.isEmpty()) {
             return 0;
         }
-        Double value = item.getPersistentDataContainer().get(key, PersistentDataType.DOUBLE);
-        return value == null ? 0 : value;
+        return readNumber(item.getPersistentDataContainer());
+    }
+
+    /***
+     * Reads this attribute's value from a data container. Values are written as doubles, but items made another way
+     * (other plugins, commands, older versions) may hold any number type, which reading as a double would throw on.
+     * @return the value as a double, or 0 if there isn't a number stored under the attribute's key
+     */
+    private double readNumber(PersistentDataContainerView pdc) {
+        if (!pdc.has(key)) {
+            return 0;
+        }
+        for (PersistentDataType<?, ? extends Number> type : NUMBER_TYPES) {
+            if (pdc.has(key, type)) {
+                Number value = pdc.get(key, type);
+                return value == null ? 0 : value.doubleValue();
+            }
+        }
+        return 0;
     }
 
     /***
