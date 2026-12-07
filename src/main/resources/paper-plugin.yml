@@ -2,7 +2,7 @@ name: DynamicTools
 version: '${version}'
 
 main: us.to.midensthings.dynamicTools.DynamicTools
-api-version: '26.1'
+api-version: '26.4'
 folia-supported: true
 load: POSTWORLD
 

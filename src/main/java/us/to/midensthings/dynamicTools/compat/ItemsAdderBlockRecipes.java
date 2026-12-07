@@ -33,7 +33,7 @@ public class ItemsAdderBlockRecipes implements Listener {
 
     private void registerRecipes() {
         for (CustomBlocks.CustomBlock block : CustomBlocks.ALL) {
-            Bukkit.removeRecipe(new NamespacedKey(plugin, block.id()), false);
+            Bukkit.removeRecipe(new NamespacedKey(plugin, block.id()));
             if (!block.isEnabled()) {
                 continue;
             }
@@ -43,7 +43,7 @@ public class ItemsAdderBlockRecipes implements Listener {
                 plugin.getLogger().warning("ItemsAdder doesn't have the dynamictools:" + block.id() + " block loaded, so its recipe wasn't added. Run /iazip to load it.");
                 continue;
             }
-            Bukkit.addRecipe(CustomBlocks.createRecipe(block, result), true);
+            Bukkit.addRecipe(CustomBlocks.createRecipe(block, result));
             plugin.debug("Registered the " + block.id() + " recipe");
         }
     }
@@ -54,7 +54,7 @@ public class ItemsAdderBlockRecipes implements Listener {
     public static void removeRecipes() {
         DynamicTools plugin = DynamicTools.getPlugin(DynamicTools.class);
         for (CustomBlocks.CustomBlock block : CustomBlocks.ALL) {
-            Bukkit.removeRecipe(new NamespacedKey(plugin, block.id()), false);
+            Bukkit.removeRecipe(new NamespacedKey(plugin, block.id()));
         }
     }
 }
