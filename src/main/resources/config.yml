@@ -11,6 +11,11 @@ block-vanilla-armor: false
 # Whether or not to prevent the crafting of vanilla armor (including netherite upgrades in the smithing table).
 # Repairing vanilla armor and armor trims still work.
 
+anvil-repair:
+  durability-per-material: 30
+  # How much of a tool's max durability each of its head's material restores in an anvil, in percent.
+  # Each material used costs a level, like vanilla repairs.
+
 preferred-custom-item-plugin: ItemsAdder
 # Options: CraftEngine, ItemsAdder
 # DT will try to use whatever plugin you list, but if the plugin isn't found it will fall back to whatever option it can find.
