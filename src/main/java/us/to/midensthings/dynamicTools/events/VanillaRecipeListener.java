@@ -1,5 +1,6 @@
 package us.to.midensthings.dynamicTools.events;
 
+import com.destroystokyo.paper.event.inventory.PrepareResultEvent;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.Component;
@@ -29,7 +30,6 @@ import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.PrepareGrindstoneEvent;
-import org.bukkit.event.inventory.PrepareInventoryResultEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.inventory.PrepareSmithingEvent;
 import org.bukkit.inventory.ComplexRecipe;
@@ -127,6 +127,9 @@ public class VanillaRecipeListener implements Listener {
      * with its own items) clear the result or send the client a different cost afterwards, so both are put back and the
      * cost is sent to the client every tick until the repair is gone.
      */
+    // InventoryView.Property is marked for removal, but its replacement (AnvilView.setRepairCost) only changes the
+    // server's cost and doesn't resend it to the client. Replace this once Paper offers a way to resend it.
+    @SuppressWarnings("removal")
     private void keepRepairShown(Player player) {
         if (repairDisplayTasks.containsKey(player.getUniqueId())) {
             return;
@@ -450,7 +453,7 @@ public class VanillaRecipeListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGH)
-    public void onPrepareOtherResult(PrepareInventoryResultEvent e) {
+    public void onPrepareOtherResult(PrepareResultEvent e) {
         InventoryType type = e.getInventory().getType();
         // Parts are paper based, which cartography tables accept
         if ((type == InventoryType.CARTOGRAPHY || type == InventoryType.LOOM) && containsDynamicToolsItem(e.getInventory().getContents())) {

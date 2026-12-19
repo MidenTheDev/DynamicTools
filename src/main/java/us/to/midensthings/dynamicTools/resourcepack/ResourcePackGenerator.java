@@ -572,17 +572,7 @@ public class ResourcePackGenerator {
         if (base == null) {
             return Equippable.equippable(toolType.getArmorSlot()).assetId(asset).build();
         }
-        return Equippable.equippable(base.slot())
-                .equipSound(base.equipSound())
-                .assetId(asset)
-                .cameraOverlay(base.cameraOverlay())
-                .allowedEntities(base.allowedEntities())
-                .dispensable(base.dispensable())
-                .swappable(base.swappable())
-                .damageOnHurt(base.damageOnHurt())
-                .equipOnInteract(base.equipOnInteract())
-                .canBeSheared(base.canBeSheared())
-                .shearSound(base.shearSound())
-                .build();
+        // Keeps everything else from the base item, e.g. its sounds and camera overlay
+        return base.toBuilder().assetId(asset).build();
     }
 }

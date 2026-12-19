@@ -14,6 +14,11 @@
     <properties>
         <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Where release.sh and the "Publish" GitHub workflow publish to on Modrinth -->
+        <modrinth.project>dynamic-tools</modrinth.project>
+        <!-- Comma separated, no spaces. Update these when a release supports new Minecraft versions -->
+        <modrinth.gameVersions>26.1.2,26.2,26.3,26.4,26.4.1</modrinth.gameVersions>
+        <modrinth.loaders>paper,folia,purpur</modrinth.loaders>
     </properties>
 
     <build>
