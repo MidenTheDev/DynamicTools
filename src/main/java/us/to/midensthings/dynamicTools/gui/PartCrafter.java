@@ -134,6 +134,13 @@ public class PartCrafter implements DynamicToolsGui {
     }
 
     /***
+     * @return the material of the item in the input slot, or null if it isn't a material
+     */
+    public ToolMaterial getInputMaterial() {
+        return ToolMaterial.fromItemStack(inv.getItem(inputSlot));
+    }
+
+    /***
      * Uses up the input for a part, using the input material's cost for it.
      */
     public void consumeInput(PartType partType) {

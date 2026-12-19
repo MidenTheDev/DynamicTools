@@ -11,12 +11,15 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import us.to.midensthings.dynamicTools.DynamicTools;
+import us.to.midensthings.dynamicTools.api.events.PartCraftEvent;
+import us.to.midensthings.dynamicTools.api.events.ToolCraftEvent;
 import us.to.midensthings.dynamicTools.gui.DynamicToolsGui;
 import us.to.midensthings.dynamicTools.gui.PartAssembler;
 import us.to.midensthings.dynamicTools.gui.PartCrafter;
 import us.to.midensthings.dynamicTools.gui.WorkstationChooser;
 import us.to.midensthings.dynamicTools.parts.PartType;
 import us.to.midensthings.dynamicTools.tools.Tool;
+import us.to.midensthings.dynamicTools.tools.ToolMaterial;
 import us.to.midensthings.dynamicTools.util.ItemManager;
 import us.to.midensthings.dynamicTools.util.Schedulers;
 
@@ -82,7 +85,11 @@ public class GuiListener implements Listener {
         if (tool == null) {
             return;
         }
-        if (!giveResult(e, p, tool.getItemStack())) {
+        ToolCraftEvent event = new ToolCraftEvent(p, tool, tool.getItemStack().clone());
+        if (!event.callEvent()) {
+            return;
+        }
+        if (!giveResult(e, p, event.getResult())) {
             return;
         }
         assembler.consumeInputs();
@@ -96,10 +103,15 @@ public class GuiListener implements Listener {
             return;
         }
         ItemStack part = crafter.createPart(partType);
-        if (part == null) {
+        ToolMaterial material = crafter.getInputMaterial();
+        if (part == null || material == null) {
             return;
         }
-        if (!giveResult(e, p, part)) {
+        PartCraftEvent event = new PartCraftEvent(p, partType, material, material.getMaterialCost(partType), part);
+        if (!event.callEvent()) {
+            return;
+        }
+        if (!giveResult(e, p, event.getResult())) {
             return;
         }
         crafter.consumeInput(partType);
