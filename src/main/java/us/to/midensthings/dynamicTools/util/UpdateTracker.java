@@ -65,8 +65,8 @@ public class UpdateTracker {
         return null;
     }
 
-    // A pre-release (anything after a '-', like 1.2.0-Snapshot-1 or 1.2.0-RC1) is older than the release it leads up to,
-    // so a server on 1.2.0-Snapshot-1 is told about 1.2.0
+    // A pre-release (anything after a '-', like 1.2.0-Snapshot-1 or 1.2.0-RC-1) is older than the release it leads up to,
+    // so a server on 1.2.0-Snapshot-1 is told about 1.2.0. Snapshots come before release candidates
     static boolean isNewer(String latest, String current) {
         int latestDash = latest.indexOf('-');
         int currentDash = current.indexOf('-');
@@ -80,8 +80,24 @@ public class UpdateTracker {
             // Only the one without a suffix can be newer
             return latestDash < 0 && currentDash >= 0;
         }
-        // Two pre-releases of the same version, e.g. Snapshot-1 and Snapshot-2
-        return compareNumbers(latest.substring(latestDash), current.substring(currentDash)) > 0;
+        // Two pre-releases of the same version: a release candidate is newer than any snapshot,
+        // then the numbers decide, e.g. Snapshot-2 is newer than Snapshot-1
+        String latestSuffix = latest.substring(latestDash);
+        String currentSuffix = current.substring(currentDash);
+        int stageCompare = Integer.compare(stage(latestSuffix), stage(currentSuffix));
+        if (stageCompare != 0) {
+            return stageCompare > 0;
+        }
+        return compareNumbers(latestSuffix, currentSuffix) > 0;
+    }
+
+    // Snapshots and alphas come before betas and release candidates
+    private static int stage(String suffix) {
+        String lower = suffix.toLowerCase(java.util.Locale.ROOT);
+        if (lower.matches(".*(^|[-._])(rc|beta)([-._0-9].*|$)")) {
+            return 1;
+        }
+        return 0;
     }
 
     private static int compareNumbers(String a, String b) {
