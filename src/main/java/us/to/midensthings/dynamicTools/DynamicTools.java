@@ -9,6 +9,7 @@ import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.entity.Player;
 import us.to.midensthings.dynamicTools.addons.AddonLoader;
+import us.to.midensthings.dynamicTools.util.AdminNotifications;
 import us.to.midensthings.dynamicTools.util.UpdateTracker;
 import us.to.midensthings.dynamicTools.gui.DynamicToolsGui;
 import us.to.midensthings.dynamicTools.commands.CoreCommands;
@@ -61,6 +62,7 @@ public final class DynamicTools extends JavaPlugin {
     private ModifierManager modifierManager;
     private AddonLoader addonLoader;
     private UpdateTracker updateTracker;
+    private AdminNotifications adminNotifications;
     
     private PluginManager pm;
     // Set when the custom item plugin started before DynamicTools added its files, see onSourceFilesChanged
@@ -101,6 +103,8 @@ public final class DynamicTools extends JavaPlugin {
         pm.registerEvents(new GuiListener(), this);
         pm.registerEvents(new VanillaRecipeListener(), this);
         pm.registerEvents(new WorkstationListener(), this);
+        this.adminNotifications = new AdminNotifications();
+        pm.registerEvents(adminNotifications, this);
         if (customItemSource == CustomItemSource.ITEMSADDER) {
             // Also reloads ItemsAdder after its first load if it started before DynamicTools added its files
             pm.registerEvents(new ItemsAdderBlockRecipes(), this);
@@ -513,6 +517,13 @@ public final class DynamicTools extends JavaPlugin {
 
     public ModifierManager getModifierManager() {
         return modifierManager;
+    }
+
+    /***
+     * Sends notices to the players with the dynamictools.notifications permission.
+     */
+    public AdminNotifications getAdminNotifications() {
+        return adminNotifications;
     }
 
     public UpdateTracker getUpdateTracker() {

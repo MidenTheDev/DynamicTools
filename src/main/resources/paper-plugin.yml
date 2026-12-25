@@ -40,3 +40,6 @@ permissions:
     default: op
   dynamictools.commands.open.others:
     default: op
+  dynamictools.notifications:
+    description: Receives admin notifications from DynamicTools, like when an update is available
+    default: op

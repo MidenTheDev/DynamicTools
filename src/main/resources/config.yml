@@ -1,7 +1,8 @@
 config-version: '1.0'
 
 check-for-updates: true
-# Checks Modrinth on startup and logs a message if a newer release is available.
+# Checks Modrinth on startup and logs a message if a newer release is available. Players with the
+# dynamictools.notifications permission (op by default) are also told in chat when they join.
 
 block-vanilla-tools: false
 # Whether or not to prevent the crafting of vanilla tools (including netherite upgrades in the smithing table and maces).

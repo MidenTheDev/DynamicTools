@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import us.to.midensthings.dynamicTools.DynamicTools;
 
 import java.net.URI;
@@ -15,6 +17,7 @@ import java.util.logging.Logger;
 
 public class UpdateTracker {
     private static final String PROJECT_SLUG = "dynamic-tools";
+    private static final String DOWNLOAD_URL = "https://modrinth.com/plugin/" + PROJECT_SLUG + "/versions";
     private static final String VERSIONS_URL = "https://api.modrinth.com/v2/project/" + PROJECT_SLUG + "/version?loaders=%5B%22paper%22%5D";
 
     private final DynamicTools plugin = DynamicTools.getPlugin(DynamicTools.class);
@@ -43,7 +46,12 @@ public class UpdateTracker {
 
                     if (isNewer(latestVersion, currentVersion)) {
                         logger.warning("A new version of DynamicTools is available: " + latestVersion + " (you are running " + currentVersion + ")");
-                        logger.warning("Download it at https://modrinth.com/plugin/" + PROJECT_SLUG + "/versions");
+                        logger.warning("Download it at " + DOWNLOAD_URL);
+                        plugin.getAdminNotifications().addJoinNotice(MiniMessage.miniMessage().deserialize(
+                                "<yellow>A new version is available: <green><latest></green> (you are running <red><current></red>). "
+                                        + "<click:open_url:'" + DOWNLOAD_URL + "'><hover:show_text:'<gray>Open Modrinth'><aqua><u>Download it here</u></aqua></hover></click>",
+                                Placeholder.unparsed("latest", latestVersion),
+                                Placeholder.unparsed("current", currentVersion)));
                     } else {
                         logger.info("DynamicTools is up to date");
                     }
