@@ -48,6 +48,13 @@ part-crafter:
     pointer-material: ARROW
     # Also accepts custom item IDs, like fill-material
     # Item between the input slot and the parts
+    max-rows: 5
+    # The GUI has 3 rows, which fit 15 parts. If addons add more part types than that, it grows to 5 rows (25 parts),
+    # and if they still don't fit, the parts scroll. Set to 3 to keep the GUI small and scroll instead of growing.
+    scroll-up-material: SPECTRAL_ARROW
+    scroll-down-material: SPECTRAL_ARROW
+    # The buttons that scroll the parts, shown above and below the pointer when there are more parts than fit.
+    # Also accept custom item IDs, like fill-material
 
 
 assembler:

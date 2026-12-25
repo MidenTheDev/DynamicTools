@@ -25,12 +25,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.stream.Stream;
 
@@ -67,20 +66,10 @@ public class ResourcePackGenerator {
     // The equipment layer types worn armor is drawn with: humanoid for helmets, chestplates and boots, humanoid_leggings for leggings
     private static final List<String> EQUIPMENT_LAYER_TYPES = List.of("humanoid", "humanoid_leggings");
 
-    /***
-     * The grayscale layers of a finished tool or piece of armor, positioned where each part sits on it.
-     * For tools these are the head, handle and binding, for armor the frame, core and binding.
-     */
-    private record ToolLayers(BufferedImage primary, BufferedImage secondary, BufferedImage tertiary) {}
-
     private static final Gson GSON = new Gson();
-    // Part item icons, from textures/item/base_<part>.png
-    private static final Map<PartType, BufferedImage> BASE_TEXTURES = loadBaseTextures();
-    // Finished tool layers, from textures/item/tool/<tool>/head.png, handle.png and binding.png,
-    // or textures/item/armor/<armor>/frame.png, core.png and binding.png for armor
-    private static final Map<ToolType, ToolLayers> TOOL_LAYERS = loadToolLayers();
-    // Worn armor layers, from textures/equipment/<layer type>/frame.png, core.png and binding.png
-    private static final Map<String, ToolLayers> EQUIPMENT_LAYERS = loadEquipmentLayers();
+    // Part item icons come from each part type's texture (PartType.getTexture), the finished tool layers from each tool
+    // type's layers (ToolType.getLayers). Worn armor layers, from textures/equipment/<layer type>/frame.png, core.png and binding.png
+    private static final Map<String, ToolType.Layers> EQUIPMENT_LAYERS = loadEquipmentLayers();
 
     // Path relative to assets/dynamictools -> file contents
     private final Map<String, byte[]> files = new TreeMap<>();
@@ -117,8 +106,10 @@ public class ResourcePackGenerator {
         }
         materials.sort(Comparator.comparing(ToolMaterial::getId));
 
-        for (Map.Entry<PartType, BufferedImage> entry : BASE_TEXTURES.entrySet()) {
-            generatePart(entry.getKey(), entry.getValue(), materials);
+        for (PartType partType : PartType.values()) {
+            if (hasTexture(partType)) {
+                generatePart(partType, partType.getTexture(), materials);
+            }
         }
         for (ToolType toolType : ToolType.values()) {
             if (hasTextures(toolType)) {
@@ -133,8 +124,8 @@ public class ResourcePackGenerator {
     }
 
     private void generatePart(PartType partType, BufferedImage baseTexture, List<ToolMaterial> materials) throws IOException {
-        String part = partType.name().toLowerCase(Locale.ROOT);
-        String texture = getTextureName(partType);
+        String part = partType.getId();
+        String texture = partType.getId();
 
         addTexture("part/base/" + texture, baseTexture);
         String baseModel = addModel("part/base/" + part, "minecraft:item/generated", "part/base/" + texture);
@@ -156,9 +147,9 @@ public class ResourcePackGenerator {
     }
 
     private void generateTool(ToolType toolType, List<ToolMaterial> materials) throws IOException {
-        String tool = getItemFolder(toolType) + "/" + toolType.name().toLowerCase(Locale.ROOT);
+        String tool = getItemFolder(toolType) + "/" + toolType.getId();
         String[] layerNames = getLayerNames(toolType);
-        ToolLayers layers = TOOL_LAYERS.get(toolType);
+        ToolType.Layers layers = toolType.getLayers();
         // Tools are held at an angle, armor icons are flat like vanilla armor
         String parent = toolType.isArmor() ? "minecraft:item/generated" : "minecraft:item/handheld";
 
@@ -212,9 +203,9 @@ public class ResourcePackGenerator {
      */
     private static String primaryTexture(ToolType toolType, String material) {
         if (toolType.isArmor()) {
-            return "part/" + material + "/" + getTextureName(toolType.getPrimaryPart());
+            return "part/" + material + "/" + toolType.getPrimaryPart().getId();
         }
-        return getItemFolder(toolType) + "/" + toolType.name().toLowerCase(Locale.ROOT) + "/" + material + "/" + getLayerNames(toolType)[0];
+        return getItemFolder(toolType) + "/" + toolType.getId() + "/" + material + "/" + getLayerNames(toolType)[0];
     }
 
     /***
@@ -222,19 +213,20 @@ public class ResourcePackGenerator {
      * An equipment asset is shared by the helmet, chestplate, leggings and boots made of the same materials.
      */
     private void generateEquipment(List<ToolMaterial> materials) throws IOException {
-        List<ToolMaterial> frames = materials.stream().filter(ResourcePackGenerator::canMakeArmorFrame).toList();
-        List<ToolMaterial> cores = materialsFor(materials, PartType.ARMOR_CORE);
-        List<ToolMaterial> bindings = materialsFor(materials, PartType.ARMOR_BINDING);
+        // The materials that can make the frame, core or binding of any armor
+        List<ToolMaterial> frames = materialsForArmorPart(materials, ToolType::getPrimaryPart);
+        List<ToolMaterial> cores = materialsForArmorPart(materials, ToolType::getSecondaryPart);
+        List<ToolMaterial> bindings = materialsForArmorPart(materials, ToolType::getTertiaryPart);
 
         // Every worn layer is recolored with one brightness range across all six textures, so each layer stays as light
         // or dark compared to the others as it's drawn, and a shade gets the same color on the leggings as on the rest of the armor
-        ToolLayers humanoid = EQUIPMENT_LAYERS.get("humanoid");
-        ToolLayers leggings = EQUIPMENT_LAYERS.get("humanoid_leggings");
+        ToolType.Layers humanoid = EQUIPMENT_LAYERS.get("humanoid");
+        ToolType.Layers leggings = EQUIPMENT_LAYERS.get("humanoid_leggings");
         float[] range = TextureRecolorer.luminanceRange(humanoid.primary(), humanoid.secondary(), humanoid.tertiary(),
                 leggings.primary(), leggings.secondary(), leggings.tertiary());
 
         for (String layerType : EQUIPMENT_LAYER_TYPES) {
-            ToolLayers layers = EQUIPMENT_LAYERS.get(layerType);
+            ToolType.Layers layers = EQUIPMENT_LAYERS.get(layerType);
             addEquipmentTexture(layerType, "base/frame", layers.primary());
             addEquipmentTexture(layerType, "base/core", layers.secondary());
             addEquipmentTexture(layerType, "base/binding", layers.tertiary());
@@ -300,13 +292,12 @@ public class ResourcePackGenerator {
         return false;
     }
 
-    private static boolean canMakeArmorFrame(ToolMaterial material) {
-        for (ToolType toolType : ToolType.values()) {
-            if (toolType.isArmor() && material.getValidParts().contains(toolType.getPrimaryPart())) {
-                return true;
-            }
-        }
-        return false;
+    /***
+     * @return the materials that can make the given part (e.g. the frame) of at least one armor type
+     */
+    private static List<ToolMaterial> materialsForArmorPart(List<ToolMaterial> materials, Function<ToolType, PartType> part) {
+        List<PartType> armorParts = ToolType.values().stream().filter(ToolType::isArmor).map(part).distinct().toList();
+        return materials.stream().filter(material -> armorParts.stream().anyMatch(material.getValidParts()::contains)).toList();
     }
 
     private static List<ToolMaterial> materialsFor(List<ToolMaterial> materials, PartType partType) {
@@ -414,38 +405,17 @@ public class ResourcePackGenerator {
     }
 
     /***
-     * Loads the layers finished tools and armor are made of. A tool type only gets a model if it has all three layers.
-     */
-    private static Map<ToolType, ToolLayers> loadToolLayers() {
-        Map<ToolType, ToolLayers> layers = new EnumMap<>(ToolType.class);
-        for (ToolType toolType : ToolType.values()) {
-            String folder = "textures/item/" + getItemFolder(toolType) + "/" + toolType.name().toLowerCase(Locale.ROOT) + "/";
-            String[] layerNames = getLayerNames(toolType);
-            // Armor icons use the frame's part icon (base_<armor>_frame.png) as the frame layer
-            BufferedImage primary = toolType.isArmor()
-                    ? readImage("textures/item/base_" + getTextureName(toolType.getPrimaryPart()) + ".png")
-                    : readImage(folder + layerNames[0] + ".png");
-            BufferedImage secondary = readImage(folder + layerNames[1] + ".png");
-            BufferedImage tertiary = readImage(folder + layerNames[2] + ".png");
-            if (primary != null && secondary != null && tertiary != null) {
-                layers.put(toolType, new ToolLayers(primary, secondary, tertiary));
-            }
-        }
-        return layers;
-    }
-
-    /***
      * Loads the worn armor layers. Worn armor is only generated if every layer type has all three layers.
      */
-    private static Map<String, ToolLayers> loadEquipmentLayers() {
-        Map<String, ToolLayers> layers = new HashMap<>();
+    private static Map<String, ToolType.Layers> loadEquipmentLayers() {
+        Map<String, ToolType.Layers> layers = new HashMap<>();
         for (String layerType : EQUIPMENT_LAYER_TYPES) {
             String folder = "textures/equipment/" + layerType + "/";
             BufferedImage frame = readImage(folder + "frame.png");
             BufferedImage core = readImage(folder + "core.png");
             BufferedImage binding = readImage(folder + "binding.png");
             if (frame != null && core != null && binding != null) {
-                layers.put(layerType, new ToolLayers(frame, core, binding));
+                layers.put(layerType, new ToolType.Layers(frame, core, binding));
             }
         }
         return layers;
@@ -460,33 +430,18 @@ public class ResourcePackGenerator {
         }
     }
 
-    private static Map<PartType, BufferedImage> loadBaseTextures() {
-        Map<PartType, BufferedImage> textures = new EnumMap<>(PartType.class);
-        for (PartType partType : PartType.values()) {
-            BufferedImage image = readImage("textures/item/base_" + getTextureName(partType) + ".png");
-            if (image != null) {
-                textures.put(partType, image);
-            }
-        }
-        return textures;
+    /***
+     * @return true if the part type has a texture to generate its part icons from
+     */
+    public static boolean hasTexture(PartType partType) {
+        return partType.getTexture() != null;
     }
 
     /***
-     * @return the name of the part's base texture, without the base_ prefix
+     * @return true if the tool type has all three layers to generate finished tools from
      */
-    public static String getTextureName(PartType partType) {
-        if (partType == PartType.SWORD_BLADE) {
-            return "blade";
-        }
-        return partType.name().toLowerCase(Locale.ROOT);
-    }
-
-    public static boolean hasTexture(PartType partType) {
-        return BASE_TEXTURES.containsKey(partType);
-    }
-
     public static boolean hasTextures(ToolType toolType) {
-        return TOOL_LAYERS.containsKey(toolType);
+        return toolType.getLayers() != null;
     }
 
     /***
@@ -539,7 +494,7 @@ public class ResourcePackGenerator {
         if (!isEnabled() || !hasTexture(partType)) {
             return;
         }
-        item.setData(DataComponentTypes.ITEM_MODEL, Key.key(NAMESPACE, "part/" + partType.name().toLowerCase(Locale.ROOT)));
+        item.setData(DataComponentTypes.ITEM_MODEL, Key.key(NAMESPACE, "part/" + partType.getId()));
         item.setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData().addString(material.getId()).build());
     }
 
@@ -552,7 +507,7 @@ public class ResourcePackGenerator {
             return;
         }
         if (hasTextures(toolType)) {
-            item.setData(DataComponentTypes.ITEM_MODEL, Key.key(NAMESPACE, getItemFolder(toolType) + "/" + toolType.name().toLowerCase(Locale.ROOT)));
+            item.setData(DataComponentTypes.ITEM_MODEL, Key.key(NAMESPACE, getItemFolder(toolType) + "/" + toolType.getId()));
             item.setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData().addString(getModelData(primary, secondary, tertiary)).build());
         }
         if (toolType.isArmor() && hasEquipmentTextures()) {

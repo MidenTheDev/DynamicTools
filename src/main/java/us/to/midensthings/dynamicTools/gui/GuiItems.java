@@ -1,7 +1,10 @@
 package us.to.midensthings.dynamicTools.gui;
 
 import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.ItemLore;
 import io.papermc.paper.datacomponent.item.TooltipDisplay;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.Inventory;
@@ -30,6 +33,27 @@ public class GuiItems {
         }
         item.setAmount(1);
         item.setData(DataComponentTypes.TOOLTIP_DISPLAY, TooltipDisplay.tooltipDisplay().hideTooltip(true).build());
+        return item;
+    }
+
+    /***
+     * Creates a clickable button for a GUI, with a name and lore.
+     * @param materialName the item from config.yml, a vanilla material or a custom item ID like in createDecoration
+     * @param fallback the material to use if materialName isn't a valid item
+     */
+    public static ItemStack createButton(String materialName, Material fallback, Component name, List<Component> lore) {
+        ItemStack item = materialName == null ? null : getItem(materialName.trim());
+        if (item == null) {
+            item = ItemStack.of(fallback);
+        }
+        item.setAmount(1);
+        item.setData(DataComponentTypes.CUSTOM_NAME, name.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE));
+        item.setData(DataComponentTypes.LORE, ItemLore.lore(lore.stream()
+                .map(line -> line.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE))
+                .toList()));
+        item.setData(DataComponentTypes.TOOLTIP_DISPLAY, TooltipDisplay.tooltipDisplay()
+                .addHiddenComponents(DataComponentTypes.ATTRIBUTE_MODIFIERS)
+                .build());
         return item;
     }
 

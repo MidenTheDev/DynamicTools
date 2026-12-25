@@ -29,7 +29,6 @@ import us.to.midensthings.dynamicTools.util.ItemManager;
 import us.to.midensthings.dynamicTools.util.RomanNumerals;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -178,7 +177,7 @@ public class ToolInspector implements DynamicToolsGui {
     private void showPart(Part part, ItemStack input) {
         PartType partType = part.getPartType();
         ToolMaterial material = part.getToolMaterial();
-        List<ToolType> usedIn = Arrays.stream(ToolType.values()).filter(type -> type.getParts().contains(partType)).toList();
+        List<ToolType> usedIn = ToolType.values().stream().filter(type -> type.getParts().contains(partType)).toList();
         boolean armor = usedIn.stream().anyMatch(ToolType::isArmor);
 
         // What the part is used for

@@ -26,12 +26,15 @@ import us.to.midensthings.dynamicTools.modifiers.ModifierManager;
 import us.to.midensthings.dynamicTools.modifiers.ModifierRegistry;
 import us.to.midensthings.dynamicTools.modifiers.builtin.*;
 import us.to.midensthings.dynamicTools.parts.PartType;
+import us.to.midensthings.dynamicTools.parts.PartTypeRegistry;
+import us.to.midensthings.dynamicTools.gui.WorkstationRegistry;
 import us.to.midensthings.dynamicTools.resourcepack.ResourcePackGenerator;
 import us.to.midensthings.dynamicTools.tools.CustomAttribute;
 import us.to.midensthings.dynamicTools.tools.CustomItemData;
 import us.to.midensthings.dynamicTools.tools.MaterialColors;
 import us.to.midensthings.dynamicTools.tools.ToolMaterial;
 import us.to.midensthings.dynamicTools.tools.ToolMaterialRegistry;
+import us.to.midensthings.dynamicTools.tools.ToolTypeRegistry;
 import us.to.midensthings.dynamicTools.parts.PartManager;
 import net.kyori.adventure.text.format.TextColor;
 
@@ -58,6 +61,9 @@ public final class DynamicTools extends JavaPlugin {
     private volatile Map<String, CustomAttribute> customAttributes = Map.of();
     File customAttributesFile = new File(this.getDataFolder()+"/custom-attributes.yml");
     private PartManager partManager;
+    private PartTypeRegistry partTypeRegistry;
+    private ToolTypeRegistry toolTypeRegistry;
+    private WorkstationRegistry workstationRegistry;
     private ModifierRegistry modifierRegistry;
     private ModifierManager modifierManager;
     private AddonLoader addonLoader;
@@ -96,6 +102,8 @@ public final class DynamicTools extends JavaPlugin {
         installCustomItemConfigs();
 
         initializeRegistries();
+
+        installAddonPartConfigs();
 
         generateResourcePack();
 
@@ -172,6 +180,20 @@ public final class DynamicTools extends JavaPlugin {
     }
 
     /***
+     * Adds the custom items of the part types addons registered to the custom item source plugin. Runs after the addons
+     * have loaded, unlike installCustomItemConfigs, as it needs their part types.
+     */
+    private void installAddonPartConfigs() {
+        boolean changed = switch (customItemSource) {
+            case ITEMSADDER -> ItemsAdderCompat.writeAddonPartConfig();
+            case CRAFTENGINE -> CraftEngineCompat.writeAddonPartConfig();
+        };
+        if (changed) {
+            onSourceFilesChanged("addon part items");
+        }
+    }
+
+    /***
      * @return the plugin name of the custom item source
      */
     public String getCustomItemSourceName() {
@@ -233,6 +255,10 @@ public final class DynamicTools extends JavaPlugin {
         this.getLogger().info("Initializing internal plugin registries");
         this.modifierManager = new ModifierManager();
         this.modifierRegistry = new ModifierRegistry();
+        // The built-in part and tool types, addons can add more in onLoad
+        this.partTypeRegistry = new PartTypeRegistry();
+        this.toolTypeRegistry = new ToolTypeRegistry();
+        this.workstationRegistry = new WorkstationRegistry();
 
         // Modifiers have to be registered before the materials that use them are loaded
         modifierRegistry.registerModifier(new ReinforcedModifier());
@@ -251,9 +277,13 @@ public final class DynamicTools extends JavaPlugin {
         modifierRegistry.registerModifier(new ConduitModifier());
         modifierRegistry.registerModifier(new DiamondTippedModifier());
 
-        // Addons register their modifiers in onLoad, which also has to happen before the materials are loaded
+        // Addons register their modifiers, part types and tool types in onLoad, which has to happen before the materials are loaded
         this.addonLoader = new AddonLoader();
         addonLoader.loadAddons();
+        // Materials and textures are set up from the part and tool types, so no more can be added after this
+        partTypeRegistry.lock();
+        toolTypeRegistry.lock();
+        debug(partTypeRegistry.getPartTypes().size() + " part types and " + toolTypeRegistry.getToolTypes().size() + " tool types registered");
 
         // Custom attributes have to be loaded before the materials that set them
         this.customAttributes = CustomAttribute.loadAll(loadCustomAttributesFile());
@@ -313,21 +343,23 @@ public final class DynamicTools extends JavaPlugin {
             if (!materialsConf.getStringList(mat+".part-whitelist").isEmpty()) {
                 List<String> validPartsStrings = materialsConf.getStringList(mat+".part-whitelist");
                 for (String partName : validPartsStrings) {
-                    try {
-                        validParts.add(PartType.valueOf(partName));
-                    } catch (IllegalArgumentException e) {
+                    PartType partType = PartType.fromId(partName);
+                    if (partType == null) {
                         this.getLogger().warning("Invalid part type found in material "+mat+" called: "+partName);
+                    } else if (!validParts.contains(partType)) {
+                        validParts.add(partType);
                     }
                 }
             } else {
-                validParts = new ArrayList<>(List.of(PartType.values()));
+                validParts = new ArrayList<>(PartType.values());
                 if (!materialsConf.getStringList(mat+".part-blacklist").isEmpty()) {
                     List<String> invalidPartsStrings = materialsConf.getStringList(mat+".part-blacklist");
                     for (String partName : invalidPartsStrings) {
-                        try {
-                            validParts.remove(PartType.valueOf(partName));
-                        } catch (IllegalArgumentException e) {
+                        PartType partType = PartType.fromId(partName);
+                        if (partType == null) {
                             this.getLogger().warning("Invalid part type found in material "+mat+" called: "+partName);
+                        } else {
+                            validParts.remove(partType);
                         }
                     }
                 }
@@ -495,6 +527,27 @@ public final class DynamicTools extends JavaPlugin {
 
     public ModifierRegistry getModifierRegistry() {
         return modifierRegistry;
+    }
+
+    /***
+     * @return the part types, which addons can add to in onLoad
+     */
+    public PartTypeRegistry getPartTypeRegistry() {
+        return partTypeRegistry;
+    }
+
+    /***
+     * @return the tool types, which addons can add to in onLoad
+     */
+    public ToolTypeRegistry getToolTypeRegistry() {
+        return toolTypeRegistry;
+    }
+
+    /***
+     * @return the workstations that can be opened with /dt open, which addons and plugins can add to
+     */
+    public WorkstationRegistry getWorkstationRegistry() {
+        return workstationRegistry;
     }
 
     /***

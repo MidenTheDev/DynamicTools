@@ -3,6 +3,9 @@
 #   "minecraft:stick"    - a vanilla item
 #   "my_items:ruby"      - an ItemsAdder or CraftEngine custom item, by its namespaced ID
 #   If an item is an input for more than one material, the material listed first in this file is used.
+# part-whitelist / part-blacklist: (optional) the part types this material can or can't make, by ID (any case),
+#   e.g. ARMOR_CORE. With a whitelist it can only make those parts. Otherwise it can make every part type except the
+#   blacklisted ones, including part types added by addons.
 # colors: (optional) hex colors the part textures are recolored with. The darkest pixels become dark, the highlights light.
 #   Materials without colors use the uncolored base textures.
 # stats.armorDurability: the durability of armor made with this material, separate from tool durability.

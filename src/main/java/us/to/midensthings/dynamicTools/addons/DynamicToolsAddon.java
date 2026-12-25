@@ -20,9 +20,14 @@ import us.to.midensthings.dynamicTools.DynamicTools;
 public interface DynamicToolsAddon {
 
     /***
-     * Called while DynamicTools is enabling, before materials.yml is loaded, so modifiers registered here
-     * (with plugin.getModifierRegistry().registerModifier) can be used by materials. Other plugins may not
-     * be enabled yet, but their classes can be used.
+     * Called while DynamicTools is enabling, before materials.yml is loaded and the textures are generated. Register here:
+     * <ul>
+     *     <li>modifiers, with plugin.getModifierRegistry().registerModifier, so materials can use them</li>
+     *     <li>part types, with plugin.getPartTypeRegistry().register (see PartType)</li>
+     *     <li>tool types made from them, with plugin.getToolTypeRegistry().register (see ToolType)</li>
+     *     <li>workstations that only accept some parts or materials, with plugin.getWorkstationRegistry().register (see Workstation)</li>
+     * </ul>
+     * Part and tool types can only be registered here. Other plugins may not be enabled yet, but their classes can be used.
      */
     void onLoad(DynamicTools plugin);
 

@@ -21,6 +21,7 @@ public class PartAssembler implements DynamicToolsGui {
     // Anvil-like GUI
     // Put the head, handle and binding in the left slots, the finished tool shows up in the result slot.
     private Inventory inv;
+    private final WorkstationOptions options;
     private boolean fillSlots;
     private ItemStack slotFillMaterial;
     private ItemStack pointerMaterial;
@@ -37,11 +38,22 @@ public class PartAssembler implements DynamicToolsGui {
 
     private final int rows = 3;
 
+    /***
+     * Opens a Part Assembler that can assemble every tool type from parts of every material.
+     */
     public PartAssembler(Player player) {
+        this(player, WorkstationOptions.ALL);
+    }
+
+    /***
+     * @param options the parts, materials and tool types it accepts, and its title
+     */
+    public PartAssembler(Player player, WorkstationOptions options) {
         p = player;
+        this.options = options;
 
         FileConfiguration config = plugin.getConfig();
-        inventoryDisplayName = config.getString("assembler.gui.title", "Part Assembler");
+        inventoryDisplayName = options.getTitle() != null ? options.getTitle() : config.getString("assembler.gui.title", "Part Assembler");
         fillSlots = config.getBoolean("assembler.gui.fill-empty-slots", true);
         slotFillMaterial = GuiItems.createDecoration(config.getString("assembler.gui.fill-material"), Material.GRAY_STAINED_GLASS_PANE);
         pointerMaterial = GuiItems.createDecoration(config.getString("assembler.gui.pointer-material"), Material.ARROW);
@@ -70,21 +82,33 @@ public class PartAssembler implements DynamicToolsGui {
     }
 
     /***
-     * @return the tool made from the parts in the input slots, or null if they don't make a valid tool.
+     * @return the tool made from the parts in the input slots, or null if they don't make a tool this Part Assembler accepts.
      */
     public Tool getResultTool() {
-        Part primary = Part.fromItemStack(inv.getItem(primaryMaterialSlot));
-        Part secondary = Part.fromItemStack(inv.getItem(secondaryMaterialSlot));
-        Part tertiary = Part.fromItemStack(inv.getItem(tertiaryMaterialSlot));
+        Part primary = getAcceptedPart(primaryMaterialSlot);
+        Part secondary = getAcceptedPart(secondaryMaterialSlot);
+        Part tertiary = getAcceptedPart(tertiaryMaterialSlot);
         if (primary == null || secondary == null || tertiary == null) {
             return null;
         }
 
         ToolType toolType = ToolType.fromParts(primary.getPartType(), secondary.getPartType(), tertiary.getPartType());
-        if (toolType == null) {
+        if (toolType == null || !options.allows(toolType)) {
             return null;
         }
         return Tool.constructTool(toolType, primary.getToolMaterial(), secondary.getToolMaterial(), tertiary.getToolMaterial());
+    }
+
+    /***
+     * @return the part in the slot, or null if there isn't one or this Part Assembler doesn't accept its part type or material
+     */
+    private Part getAcceptedPart(int slot) {
+        Part part = Part.fromItemStack(inv.getItem(slot));
+        return part != null && isAccepted(part) ? part : null;
+    }
+
+    private boolean isAccepted(Part part) {
+        return options.allows(part.getPartType()) && options.allows(part.getToolMaterial());
     }
 
     /***
@@ -99,7 +123,7 @@ public class PartAssembler implements DynamicToolsGui {
     @Override
     public ItemStack insertFromPlayer(ItemStack item) {
         Part part = Part.fromItemStack(item);
-        if (part == null) {
+        if (part == null || !isAccepted(part)) {
             return item;
         }
         int slot = getInputSlotFor(part.getPartType());
@@ -110,10 +134,10 @@ public class PartAssembler implements DynamicToolsGui {
     }
 
     /***
-     * @return the input slot the part type goes in, or -1 if the part type isn't used by any tool.
+     * @return the input slot the part type goes in, or -1 if the part type isn't used by any tool this Part Assembler makes.
      */
     public int getInputSlotFor(PartType partType) {
-        for (ToolType toolType : ToolType.values()) {
+        for (ToolType toolType : options.getAllowedToolTypes()) {
             if (toolType.getPrimaryPart() == partType) {
                 return primaryMaterialSlot;
             }
@@ -142,6 +166,13 @@ public class PartAssembler implements DynamicToolsGui {
     @Override
     public @NotNull Inventory getInventory() {
         return inv;
+    }
+
+    /***
+     * @return the parts, materials and tool types this Part Assembler accepts
+     */
+    public WorkstationOptions getOptions() {
+        return options;
     }
 
     public boolean doFillSlots() {

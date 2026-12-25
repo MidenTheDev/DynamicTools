@@ -6,6 +6,7 @@ import us.to.midensthings.dynamicTools.DynamicTools;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -37,6 +38,29 @@ public class ResourceInstaller {
             return false;
         }
         return copyResource(resourcePath, target);
+    }
+
+    /***
+     * Writes a config DynamicTools generates, like the items of addon part types. Unlike the bundled configs it's
+     * replaced whenever its contents change, and deleted when there's nothing to put in it.
+     * @param content the file's contents, or null to delete it
+     * @return true if the file was written or deleted
+     */
+    public static boolean writeGeneratedConfig(Path target, String content) {
+        try {
+            if (content == null) {
+                return Files.deleteIfExists(target);
+            }
+            if (Files.isRegularFile(target) && Files.readString(target, StandardCharsets.UTF_8).equals(content)) {
+                return false;
+            }
+            Files.createDirectories(target.getParent());
+            Files.writeString(target, content, StandardCharsets.UTF_8);
+            return true;
+        } catch (IOException e) {
+            plugin.getLogger().log(Level.SEVERE, "Could not write " + target, e);
+            return false;
+        }
     }
 
     private static boolean isPlaceholderConfig(Path file) {

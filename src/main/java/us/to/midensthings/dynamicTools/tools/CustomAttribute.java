@@ -12,9 +12,9 @@ import org.bukkit.persistence.PersistentDataType;
 import us.to.midensthings.dynamicTools.DynamicTools;
 import us.to.midensthings.dynamicTools.compat.ReliqueCompat;
 import us.to.midensthings.dynamicTools.util.NamespacedKeys;
+import us.to.midensthings.dynamicTools.util.TypeSets;
 
-import java.util.Arrays;
-import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -76,15 +76,17 @@ public record CustomAttribute(String id, NamespacedKey key, boolean displayOnToo
      */
     private static Set<ToolType> loadToolTypes(List<String> names, String id) {
         if (names.isEmpty()) {
-            return EnumSet.allOf(ToolType.class);
+            // Includes tool types added by addons
+            return TypeSets.all;
         }
-        Set<ToolType> toolTypes = EnumSet.noneOf(ToolType.class);
+        Set<ToolType> toolTypes = new HashSet<>();
         for (String name : names) {
-            try {
-                toolTypes.add(ToolType.valueOf(name.toUpperCase(Locale.ROOT)));
-            } catch (IllegalArgumentException e) {
+            ToolType toolType = ToolType.fromId(name);
+            if (toolType == null) {
                 plugin.getLogger().warning("Unknown tool type " + name + " in valid-tool-types of custom attribute " + id
-                        + ". Use one of " + Arrays.toString(ToolType.values()));
+                        + ". Use one of " + ToolType.values());
+            } else {
+                toolTypes.add(toolType);
             }
         }
         if (toolTypes.isEmpty()) {
@@ -241,11 +243,7 @@ public record CustomAttribute(String id, NamespacedKey key, boolean displayOnToo
             return null;
         }
         String name = item.getPersistentDataContainer().get(NamespacedKeys.toolType, PersistentDataType.STRING);
-        try {
-            return name == null ? null : ToolType.valueOf(name);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
+        return ToolType.fromId(name);
     }
 
     /***

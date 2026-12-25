@@ -28,6 +28,7 @@ import us.to.midensthings.dynamicTools.gui.DynamicToolsGui;
 import us.to.midensthings.dynamicTools.gui.PartAssembler;
 import us.to.midensthings.dynamicTools.gui.PartCrafter;
 import us.to.midensthings.dynamicTools.gui.ToolInspector;
+import us.to.midensthings.dynamicTools.gui.Workstation;
 import us.to.midensthings.dynamicTools.modifiers.Modifier;
 import us.to.midensthings.dynamicTools.resourcepack.ResourcePackGenerator;
 import us.to.midensthings.dynamicTools.tools.Tool;
@@ -38,7 +39,6 @@ import us.to.midensthings.dynamicTools.tools.ToolMaterial;
 import us.to.midensthings.dynamicTools.tools.ToolType;
 import us.to.midensthings.dynamicTools.util.ItemManager;
 
-import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
 import java.nio.file.Path;
@@ -129,6 +129,12 @@ public class CoreCommands {
                     .then(Commands.literal("toolInspector").executes(ctx -> openForSender(ctx, ToolInspector::new))
                             .then(Commands.argument("player",ArgumentTypes.player()).requires(source -> source.getSender().hasPermission("dynamictools.commands.open.others"))
                                     .executes(ctx -> openForPlayer(ctx, ToolInspector::new, "Tool Inspector"))))
+
+                    // /dt open <workstation> [player], for the workstations addons and plugins register
+                    .then(Commands.argument("workstation", StringArgumentType.word()).suggests(this::workstationSuggestions)
+                            .executes(ctx -> openWorkstationCommand(ctx, null))
+                            .then(Commands.argument("player",ArgumentTypes.player()).requires(source -> source.getSender().hasPermission("dynamictools.commands.open.others"))
+                                    .executes(ctx -> openWorkstationCommand(ctx, resolvePlayer(ctx)))))
             )
 
             .build();
@@ -311,6 +317,39 @@ public class CoreCommands {
         return Command.SINGLE_SUCCESS;
     }
 
+    /***
+     * Opens a workstation registered by an addon or plugin.
+     * @param target the player to open it for, or null for the sender
+     */
+    private int openWorkstationCommand(CommandContext<CommandSourceStack> ctx, Player target) {
+        CommandSender sender = ctx.getSource().getSender();
+        String id = StringArgumentType.getString(ctx, "workstation");
+        Workstation workstation = plugin.getWorkstationRegistry().get(id);
+        if (workstation == null) {
+            sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>Unknown workstation " + id));
+            return Command.SINGLE_SUCCESS;
+        }
+        Player p = getTarget(sender, target);
+        if (p == null) {
+            return Command.SINGLE_SUCCESS;
+        }
+        // The other player can be on a different thread on Folia
+        Schedulers.runFor(p, () -> workstation.open(p));
+        if (p != sender) {
+            sender.sendMessage(MiniMessage.miniMessage().deserialize("<green>Opened " + workstation.id() + " for " + p.getName()));
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private CompletableFuture<Suggestions> workstationSuggestions(CommandContext<CommandSourceStack> ctx, final SuggestionsBuilder builder) {
+        plugin.getWorkstationRegistry().getWorkstations().stream()
+                .map(Workstation::id)
+                .filter(id -> id.startsWith(builder.getRemainingLowerCase()))
+                .sorted()
+                .forEach(builder::suggest);
+        return builder.buildFuture();
+    }
+
     private static Player resolvePlayer(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         return ctx.getArgument("player", PlayerSelectorArgumentResolver.class).resolve(ctx.getSource()).getFirst();
     }
@@ -354,10 +393,8 @@ public class CoreCommands {
         }
 
         String partName = StringArgumentType.getString(ctx, "partType");
-        PartType partType;
-        try {
-            partType = PartType.valueOf(partName.toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException e) {
+        PartType partType = PartType.fromId(partName);
+        if (partType == null) {
             sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>Invalid part type " + partName));
             return Command.SINGLE_SUCCESS;
         }
@@ -418,8 +455,8 @@ public class CoreCommands {
     }
 
     private CompletableFuture<Suggestions> partTypeSuggestions(CommandContext<CommandSourceStack> ctx, final SuggestionsBuilder builder) {
-        Arrays.stream(PartType.values())
-                .map(type -> type.name().toLowerCase(Locale.ROOT))
+        PartType.values().stream()
+                .map(PartType::getId)
                 .filter(name -> name.startsWith(builder.getRemainingLowerCase()))
                 .forEach(builder::suggest);
         return builder.buildFuture();
@@ -435,10 +472,8 @@ public class CoreCommands {
     }
 
     private int giveCommand(CommandContext<CommandSourceStack> ctx, Player p, CommandSender sender, boolean bypassChecks) {
-        ToolType toolType;
-        try {
-            toolType = ToolType.valueOf(StringArgumentType.getString(ctx,"toolType").toUpperCase());
-        } catch (IllegalArgumentException e) {
+        ToolType toolType = ToolType.fromId(StringArgumentType.getString(ctx,"toolType"));
+        if (toolType == null) {
             sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>Invalid tool type "+ StringArgumentType.getString(ctx,"toolType")));
             return Command.SINGLE_SUCCESS;
         }
@@ -467,18 +502,18 @@ public class CoreCommands {
 
         if (!bypassChecks) {
             if (!primaryMaterial.getValidParts().contains(toolType.getPrimaryPart())) {
-                sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>Material " + primaryMaterial.getId()+" is invalid as a priamry material:"));
-                sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>" + primaryMaterial.getId()+" Cannot be used to make a " + toolType.getPrimaryPart().name()));
+                sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>Material " + primaryMaterial.getId()+" is invalid as a primary material:"));
+                sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>" + primaryMaterial.getId()+" Cannot be used to make a " + toolType.getPrimaryPart().getDisplayName()));
                 return Command.SINGLE_SUCCESS;
             }
             if (!secondaryMaterial.getValidParts().contains(toolType.getSecondaryPart())) {
                 sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>Material " + secondaryMaterial.getId()+" is invalid as a secondary material:"));
-                sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>" + secondaryMaterial.getId()+" Cannot be used to make a " + toolType.getSecondaryPart().name()));
+                sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>" + secondaryMaterial.getId()+" Cannot be used to make a " + toolType.getSecondaryPart().getDisplayName()));
                 return Command.SINGLE_SUCCESS;
             }
             if (!tertiaryMaterial.getValidParts().contains(toolType.getTertiaryPart())) {
                 sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>Material " + tertiaryMaterial.getId()+" is invalid as a tertiary material:"));
-                sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>" + tertiaryMaterial.getId()+" Cannot be used to make a " + toolType.getTertiaryPart().name()));
+                sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>" + tertiaryMaterial.getId()+" Cannot be used to make a " + toolType.getTertiaryPart().getDisplayName()));
                 return Command.SINGLE_SUCCESS;
             }
         }
@@ -501,9 +536,10 @@ public class CoreCommands {
 
 
     private CompletableFuture<Suggestions> toolTypesSuggestions(CommandContext<CommandSourceStack> ctx, final SuggestionsBuilder builder) {
-        Arrays.stream(ToolType.values())
-                .filter(entry -> entry.toString().toLowerCase().startsWith(builder.getRemainingLowerCase()))
-                .forEach(remainingType -> builder.suggest(remainingType.toString()));
+        ToolType.values().stream()
+                .map(ToolType::getId)
+                .filter(id -> id.startsWith(builder.getRemainingLowerCase()))
+                .forEach(builder::suggest);
 
         return builder.buildFuture();
     }

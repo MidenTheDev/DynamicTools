@@ -104,47 +104,10 @@ public class Tool {
 
 
         // Construct item
-        String baseMaterialType;
-
-        // 1 or lower (including a material with no miningLevel set) is wood, 4 and up is diamond
-        if (miningLevel >= 4) {
-            baseMaterialType = "DIAMOND_";
-        } else {
-            switch (miningLevel) {
-                case 2 -> baseMaterialType = "STONE_";
-                case 3 -> baseMaterialType = "IRON_";
-                default -> baseMaterialType = "WOODEN_";
-            }
-        }
-        Material baseMaterial;
-
-        if (toolType.isArmor()) {
-            // Armor uses the vanilla armor of the frame's tier, which sets its equip sound and enchantability
-            String armorMaterialType;
-            if (miningLevel >= 4) {
-                armorMaterialType = "DIAMOND_";
-            } else {
-                switch (miningLevel) {
-                    case 2 -> armorMaterialType = "CHAINMAIL_";
-                    case 3 -> armorMaterialType = "IRON_";
-                    default -> armorMaterialType = "LEATHER_";
-                }
-            }
-            baseMaterial = Material.valueOf(armorMaterialType + toolType.name());
-        } else {
-            switch (toolType) {
-                case AXE -> baseMaterial = Material.valueOf(baseMaterialType+"AXE");
-                case MACE -> baseMaterial = Material.MACE;
-                case SPEAR -> baseMaterial = Material.valueOf(baseMaterialType+"SPEAR");
-                case SWORD -> baseMaterial = Material.valueOf(baseMaterialType+"SWORD");
-
-
-                case SHOVEL -> baseMaterial = Material.valueOf(baseMaterialType+"SHOVEL");
-                case PICKAXE -> baseMaterial = Material.valueOf(baseMaterialType+"PICKAXE");
-                default -> baseMaterial = Material.valueOf(baseMaterialType+"HOE");
-            }
-        }
-        this.item = ItemStack.of(baseMaterial);
+        // The vanilla item of the mining level's tier, which sets how it mines, its sounds and its enchantability.
+        // 1 or lower (including a material with no miningLevel set) is wood, 4 and up is diamond.
+        // Armor uses the vanilla armor of the frame's tier.
+        this.item = ItemStack.of(toolType.getBaseItem(miningLevel));
         item.editPersistentDataContainer(pdc -> {
             pdc.set(NamespacedKeys.toolType, PersistentDataType.STRING, toolType.name());
             pdc.set(NamespacedKeys.primaryMaterial, PersistentDataType.STRING, primaryMaterial.getId());
@@ -241,7 +204,7 @@ public class Tool {
         ItemAttributeModifiers.Builder mods = ItemAttributeModifiers.itemAttributes();
         if (toolType.isArmor()) {
             // Same keys vanilla armor uses, e.g. minecraft:armor.helmet
-            NamespacedKey armorKey = NamespacedKey.minecraft("armor." + toolType.name().toLowerCase(Locale.ROOT));
+            NamespacedKey armorKey = NamespacedKey.minecraft("armor." + getArmorKeyName(toolType));
             mods.addModifier(Attribute.ARMOR, new AttributeModifier(armorKey, stats.getArmor(), AttributeModifier.Operation.ADD_NUMBER, attributeSlot));
             if (stats.getArmorToughness() > 0) {
                 mods.addModifier(Attribute.ARMOR_TOUGHNESS, new AttributeModifier(armorKey, stats.getArmorToughness(),
@@ -326,6 +289,18 @@ public class Tool {
         ResourcePackGenerator.applyToolModel(item, toolType, primaryMaterial, secondaryMaterial, tertiaryMaterial);
 
         modifiers.forEach((modifier, level) -> modifier.applyToItem(item, level));
+    }
+
+    /***
+     * @return the name vanilla armor in the tool type's slot uses for its attribute modifier keys, e.g. helmet
+     */
+    private static String getArmorKeyName(ToolType toolType) {
+        return switch (toolType.getArmorSlot()) {
+            case HEAD -> "helmet";
+            case CHEST -> "chestplate";
+            case LEGS -> "leggings";
+            default -> "boots";
+        };
     }
 
     /***
@@ -491,10 +466,9 @@ public class Tool {
             return null;
         }
         PersistentDataContainerView pdc = item.getPersistentDataContainer();
-        ToolType toolType;
-        try {
-            toolType = ToolType.valueOf(pdc.get(NamespacedKeys.toolType, PersistentDataType.STRING));
-        } catch (IllegalArgumentException e) {
+        // Null if the tool type was from an addon that's no longer installed
+        ToolType toolType = ToolType.fromId(pdc.get(NamespacedKeys.toolType, PersistentDataType.STRING));
+        if (toolType == null) {
             return null;
         }
         ToolMaterial primary = ToolMaterial.fromId(pdc.getOrDefault(NamespacedKeys.primaryMaterial, PersistentDataType.STRING, ""));

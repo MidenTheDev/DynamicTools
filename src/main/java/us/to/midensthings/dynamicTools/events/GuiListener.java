@@ -75,7 +75,7 @@ public class GuiListener implements Listener {
         e.setCancelled(true);
         if (gui instanceof PartAssembler assembler && e.getSlot() == assembler.getResultSlot()) {
             takeAssemblerResult(e, p, assembler);
-        } else if (gui instanceof PartCrafter crafter) {
+        } else if (gui instanceof PartCrafter crafter && !crafter.clickButton(e.getSlot())) {
             takeCrafterResult(e, p, crafter);
         }
     }
@@ -116,7 +116,7 @@ public class GuiListener implements Listener {
         }
         crafter.consumeInput(partType);
         crafter.update();
-        plugin.debug(p.getName() + " crafted a " + partType.name() + " part");
+        plugin.debug(p.getName() + " crafted a " + partType.getId() + " part");
     }
 
     /***

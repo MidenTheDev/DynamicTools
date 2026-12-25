@@ -48,13 +48,8 @@ public class Part {
         if (partId.isEmpty()) {
             return null;
         }
-        PartType partType;
-        try {
-            partType = PartType.valueOf(partId);
-            return new Part(partType,toolMat,item);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
+        PartType partType = PartType.fromId(partId);
+        return partType == null ? null : new Part(partType, toolMat, item);
     }
 
     public PartType getPartType() {
