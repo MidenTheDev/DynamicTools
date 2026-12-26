@@ -171,7 +171,7 @@ public final class WorkstationOptions {
         }
 
         /***
-         * Only assembles the tool types that match the filter, e.g. ToolType::isArmor. Defaults to every tool type whose parts are allowed.
+         * Only assembles the tool types that match the filter, e.g. type -> type.hasTag("armor"). Defaults to every tool type whose parts are allowed.
          */
         public Builder toolTypeFilter(Predicate<ToolType> filter) {
             this.toolTypes = filter;

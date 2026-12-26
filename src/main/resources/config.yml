@@ -8,10 +8,6 @@ block-vanilla-tools: false
 # Whether or not to prevent the crafting of vanilla tools (including netherite upgrades in the smithing table and maces).
 # Repairing vanilla tools by combining them still works.
 
-block-vanilla-armor: false
-# Whether or not to prevent the crafting of vanilla armor (including netherite upgrades in the smithing table).
-# Repairing vanilla armor and armor trims still work.
-
 anvil-repair:
   durability-per-material: 30
   # How much of a tool's max durability each of its head's material restores in an anvil, in percent.

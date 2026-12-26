@@ -423,14 +423,14 @@ public class VanillaRecipeListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH)
     public void onPrepareSmithing(PrepareSmithingEvent e) {
         // Upgrades would turn the tool into a different vanilla item, e.g. a diamond based tool into a netherite pickaxe.
-        // Armor trims only add the trim to the armor, so they're allowed.
+        // Armor trims only add the trim to armor (e.g. from DTArmorAddon), so they're allowed.
         if (containsDynamicToolsItem(e.getInventory().getContents())) {
             if (!(e.getInventory().getRecipe() instanceof SmithingTrimRecipe)) {
                 e.setResult(null);
             }
             return;
         }
-        // Netherite upgrades make new vanilla tools and armor, armor trims don't
+        // Netherite upgrades make new vanilla items, armor trims don't
         if (e.getInventory().getRecipe() instanceof SmithingTransformRecipe && isBlockedVanillaItem(e.getResult())) {
             plugin.debug("Blocked upgrading to a vanilla " + e.getResult().getType().name());
             e.setResult(null);
@@ -438,18 +438,20 @@ public class VanillaRecipeListener implements Listener {
     }
 
     /***
-     * @return true if the item is a vanilla tool or armor piece and crafting it is blocked in config.yml
+     * @return true if the item is a vanilla item that can't be crafted, e.g. a vanilla tool when block-vanilla-tools is on
+     * (see VanillaItemBlocker)
      */
     private boolean isBlockedVanillaItem(ItemStack item) {
-        if (item == null || item.isEmpty() || ToolItems.isDynamicToolsItem(item)) {
-            return false;
-        }
+        return plugin.getVanillaItemBlocker().isBlocked(item);
+    }
+
+    /***
+     * @return true if the item is a vanilla tool or weapon that DynamicTools has its own version of
+     */
+    public static boolean isVanillaTool(ItemStack item) {
         String name = item.getType().name();
-        boolean tool = item.getType() == Material.MACE || name.endsWith("_PICKAXE") || name.endsWith("_AXE")
+        return item.getType() == Material.MACE || name.endsWith("_PICKAXE") || name.endsWith("_AXE")
                 || name.endsWith("_SHOVEL") || name.endsWith("_HOE") || name.endsWith("_SWORD") || name.endsWith("_SPEAR");
-        boolean armor = name.endsWith("_HELMET") || name.endsWith("_CHESTPLATE") || name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS");
-        return (tool && plugin.getConfig().getBoolean("block-vanilla-tools", false))
-                || (armor && plugin.getConfig().getBoolean("block-vanilla-armor", false));
     }
 
     @EventHandler(priority = EventPriority.HIGH)

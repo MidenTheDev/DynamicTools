@@ -7,7 +7,7 @@ import us.to.midensthings.dynamicTools.util.TypeSets;
 import java.util.Set;
 
 /***
- * Raises the tool's mining level by 1, up to diamond (4), whichever part the material is used for.
+ * Raises the mining level of tools and weapons by 1, up to diamond (4), whichever part the material is used for.
  * Tools that are already at diamond or higher keep their mining level.
  */
 public class DiamondTippedModifier implements Modifier {
@@ -33,6 +33,6 @@ public class DiamondTippedModifier implements Modifier {
 
     @Override
     public Set<ToolType> getValidToolTypes() {
-        return TypeSets.noArmor;
+        return TypeSets.toolsAndWeapons;
     }
 }

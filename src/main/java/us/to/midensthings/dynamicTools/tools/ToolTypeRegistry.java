@@ -24,8 +24,8 @@ public class ToolTypeRegistry {
     }
 
     /***
-     * Registers a tool type. Do this in an addon's onLoad, after registering the part types it uses.
-     * @throws IllegalArgumentException if the ID is invalid or already registered, one of its parts isn't registered,
+     * Registers a tool type. Do this in an addon's onLoad, after registering the part types and stats it uses.
+     * @throws IllegalArgumentException if the ID is invalid or already registered, one of its parts or stats isn't registered,
      * or another tool type is already made from the same parts
      * @throws IllegalStateException if DynamicTools has already finished loading
      */
@@ -45,6 +45,7 @@ public class ToolTypeRegistry {
                         + ", which isn't registered. Register it first.");
             }
         }
+        toolType.prepareStats(DynamicTools.getPlugin(DynamicTools.class).getStatRegistry());
         for (ToolType other : toolTypes.values()) {
             if (other.getParts().equals(toolType.getParts())) {
                 throw new IllegalArgumentException("Tool type " + toolType.getId() + " is made from the same parts as " + other.getId());

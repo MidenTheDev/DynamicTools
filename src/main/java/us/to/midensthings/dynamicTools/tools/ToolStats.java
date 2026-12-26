@@ -4,41 +4,94 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /***
  * The stats of a tool while it's being built, after the materials have been applied. StatModifiers change these.
+ * A tool only has the stats its tool type uses (see ToolType.getStats), so has(stat) is false for the rest.
  */
 public class ToolStats {
 
     /***
-     * An attribute other than the tool's base stats, e.g. interaction range. Applied while the tool is in the main hand,
-     * or while armor is worn.
+     * An attribute other than the tool's stats, e.g. interaction range. Applied in the tool type's attribute slot,
+     * e.g. the main hand for tools.
      */
     public record ExtraAttribute(Attribute attribute, double amount, AttributeModifier.Operation operation) {}
 
-    private double attackDamage;
-    private double attackSpeed;
-    private double durability;
-    private double digSpeed;
-    // Only used by armor
-    private double armor;
-    private double armorToughness;
+    private final ToolType toolType;
+    // By stat index, NaN for the stats the tool doesn't have
+    private final double[] values;
     private final List<ExtraAttribute> extraAttributes = new ArrayList<>();
     // The tool's values for the attributes in custom-attributes.yml, by attribute ID. Only attributes its materials set.
     private final Map<String, Double> customAttributes = new LinkedHashMap<>();
 
-    public ToolStats(double attackDamage, double attackSpeed, double durability, double digSpeed) {
-        this.attackDamage = attackDamage;
-        this.attackSpeed = attackSpeed;
-        this.durability = durability;
-        this.digSpeed = digSpeed;
+    /***
+     * Starts with none of the stats set.
+     */
+    public ToolStats(ToolType toolType) {
+        this.toolType = toolType;
+        this.values = new double[Stat.values().size()];
+        Arrays.fill(values, Double.NaN);
     }
 
     /***
-     * Adds an attribute modifier to the tool for anything that isn't one of the base stats.
+     * @return the tool type whose stats these are
+     */
+    public ToolType getToolType() {
+        return toolType;
+    }
+
+    /***
+     * @return true if the tool has this stat
+     */
+    public boolean has(Stat stat) {
+        return !Double.isNaN(values[stat.getIndex()]);
+    }
+
+    /***
+     * @return the tool's value for the stat, or 0 if it doesn't have it
+     */
+    public double get(Stat stat) {
+        double value = values[stat.getIndex()];
+        return Double.isNaN(value) ? 0 : value;
+    }
+
+    /***
+     * Sets the tool's value for a stat. Setting a stat the tool type doesn't use does nothing, so a modifier can change
+     * a stat without checking which tools have it.
+     */
+    public void set(Stat stat, double value) {
+        if (has(stat)) {
+            values[stat.getIndex()] = value;
+        }
+    }
+
+    /***
+     * Multiplies the tool's value for a stat, e.g. multiply(Stat.ATTACK_SPEED, 1.1) for 10% more. Does nothing if the tool doesn't have it.
+     */
+    public void multiply(Stat stat, double factor) {
+        set(stat, get(stat) * factor);
+    }
+
+    /***
+     * Adds to the tool's value for a stat. Does nothing if the tool doesn't have it.
+     */
+    public void add(Stat stat, double amount) {
+        set(stat, get(stat) + amount);
+    }
+
+    /***
+     * Gives the tool a stat. Only used while building the tool, from its tool type's stats.
+     */
+    void init(Stat stat, double value) {
+        values[stat.getIndex()] = value;
+    }
+
+    /***
+     * Adds an attribute modifier to the tool for anything that isn't one of its stats.
      * e.g. addAttribute(Attribute.ENTITY_INTERACTION_RANGE, 0.5, AttributeModifier.Operation.ADD_NUMBER)
      */
     public void addAttribute(Attribute attribute, double amount, AttributeModifier.Operation operation) {
@@ -50,51 +103,41 @@ public class ToolStats {
     }
 
     public double getAttackDamage() {
-        return attackDamage;
+        return get(Stat.ATTACK_DAMAGE);
     }
 
     public void setAttackDamage(double attackDamage) {
-        this.attackDamage = attackDamage;
+        set(Stat.ATTACK_DAMAGE, attackDamage);
     }
 
     public double getAttackSpeed() {
-        return attackSpeed;
+        return get(Stat.ATTACK_SPEED);
     }
 
     public void setAttackSpeed(double attackSpeed) {
-        this.attackSpeed = attackSpeed;
+        set(Stat.ATTACK_SPEED, attackSpeed);
     }
 
+    /***
+     * @return the tool's durability, from its tool type's durability stat (e.g. armor durability for armor)
+     */
     public double getDurability() {
-        return durability;
+        return get(toolType.getDurabilityStat());
     }
 
+    /***
+     * Sets the tool's durability, through its tool type's durability stat (e.g. armor durability for armor)
+     */
     public void setDurability(double durability) {
-        this.durability = durability;
+        set(toolType.getDurabilityStat(), durability);
     }
 
     public double getDigSpeed() {
-        return digSpeed;
+        return get(Stat.MINING_SPEED);
     }
 
     public void setDigSpeed(double digSpeed) {
-        this.digSpeed = digSpeed;
-    }
-
-    public double getArmor() {
-        return armor;
-    }
-
-    public void setArmor(double armor) {
-        this.armor = armor;
-    }
-
-    public double getArmorToughness() {
-        return armorToughness;
-    }
-
-    public void setArmorToughness(double armorToughness) {
-        this.armorToughness = armorToughness;
+        set(Stat.MINING_SPEED, digSpeed);
     }
 
     /***

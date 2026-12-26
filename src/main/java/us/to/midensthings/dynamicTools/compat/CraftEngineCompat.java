@@ -56,7 +56,12 @@ public class CraftEngineCompat {
         if (craftEngine == null) {
             return false;
         }
-        List<PartType> addonParts = PartType.values().stream().filter(partType -> !partType.isBuiltIn()).toList();
+        // Parts already in the installed dynamicToolsParts.yml are left out, e.g. the armor parts older versions had built
+        // in, which servers that updated still have there. Defining them twice would make the custom item plugin complain.
+        YamlConfiguration installed = YamlConfiguration.loadConfiguration(craftEngine.getDataFolder().toPath().resolve("resources").resolve(NAMESPACE).resolve("configuration").resolve("dynamicToolsParts.yml").toFile());
+        List<PartType> addonParts = PartType.values().stream()
+                .filter(partType -> !partType.isBuiltIn() && !installed.contains("items." + NAMESPACE + ":" + partType.getId(), true))
+                .toList();
         String content = null;
         if (!addonParts.isEmpty()) {
             YamlConfiguration config = new YamlConfiguration();

@@ -3,23 +3,36 @@
 #   "minecraft:stick"    - a vanilla item
 #   "my_items:ruby"      - an ItemsAdder or CraftEngine custom item, by its namespaced ID
 #   If an item is an input for more than one material, the material listed first in this file is used.
-# part-whitelist / part-blacklist: (optional) the part types this material can or can't make, by ID (any case),
-#   e.g. ARMOR_CORE. With a whitelist it can only make those parts. Otherwise it can make every part type except the
-#   blacklisted ones, including part types added by addons.
+# part-whitelist / part-blacklist / extra-parts: (optional) the part types this material can or can't make, by ID (any case),
+#   e.g. PICKAXE_HEAD. With a whitelist it can only make those parts. Otherwise it can make every part type except the
+#   blacklisted ones, including part types added by addons. Some addon parts are only made from certain materials by default
+#   (e.g. armor parts aren't made from wood or stone), extra-parts lets this material make them too.
 # colors: (optional) hex colors the part textures are recolored with. The darkest pixels become dark, the highlights light.
 #   Materials without colors use the uncolored base textures.
-# stats.armorDurability: the durability of armor made with this material, separate from tool durability.
-#   Use vanilla's armor durability multipliers to match vanilla armor: leather 5, gold 7, copper 11, iron/chainmail 15,
-#   diamond 33, netherite 37. Defaults to 15. Armor also uses the durability multiplier.
+# stats / multipliers: the material's value and multiplier for each stat. Tools get (head + 1/2 handle + 1/2 binding)
+#   X (mean multiplier of the three parts), times a multiplier for the tool type (e.g. axes do 1.25x attack damage).
+#   Addons can add their own stats, e.g. DTArmorAddon adds armor, armorToughness and armorDurability.
+#
+# Lines marked DTArmorAddon or DTBowAddon below are for the official addons, and do nothing without them. They're
+# commented out because they're also the values the addons use when this file doesn't set them, so you only need to
+# uncomment them (remove the # at the start of each line, keeping the spaces) if you want to change them.
+#   DTArmorAddon: helmets, chestplates, leggings and boots. armor: armor points, armorToughness: armor toughness,
+#     armorDurability: durability of armor, separate from tool durability (vanilla's are leather 5, gold 7, copper 11,
+#     iron/chainmail 15, diamond 33, netherite 37). Armor parts aren't made from wood or stone.
+#   DTBowAddon: bows and crossbows. arrowDamage: the arrows' base damage (a bow of materials with 1 does vanilla's 2),
+#     arrowSpeed: how fast arrows fly (0.5 makes vanilla's speed), drawSpeed: how quickly a bow reaches full power.
+#     Like vanilla's recipes, bow limbs and crossbow limbs are made from wood, crossbow stocks from iron (in place of
+#     the tripwire hook), and bowstrings from string.
+#   Both addons add their material (iron_chain or string, below) to this file the first time they load.
 # material-cost-ratio: (optional) multiplies how many of this material the Part Crafter uses for each part. The part's
-#   standard cost times the ratio, rounded down, with a minimum of 1. e.g. 0.5 makes a chestplate frame (6) cost 3.
+#   standard cost times the ratio, rounded down, with a minimum of 1. e.g. 0.5 makes a pickaxe head (3) cost 1.
 #   Defaults to 1.
 # custom-data: (optional) data added to the persistent data container of parts and tools made with this material,
 #   e.g. for other plugins to read. Each entry has any name, with:
 #     namespaced-key: the key, e.g. "myplugin:some_key". Only lowercase letters, numbers, _ - . and /. No namespace = dynamictools.
 #     data-type: BYTE, SHORT, INTEGER, LONG, FLOAT, DOUBLE, BOOLEAN or STRING
 #     value: the value
-#   If two of a tool's materials set the same key, the head's (or armor frame's) value is used, then the handle's (core's).
+#   If two of a tool's materials set the same key, the head's value is used, then the handle's.
 # custom-attributes: (optional) this material's values for the stats defined in custom-attributes.yml, by attribute ID:
 #     value: the material's value (defaults to the attribute's default-value)
 #     multiplier: the material's multiplier (defaults to the attribute's default-multiplier)
@@ -48,20 +61,34 @@ wood:
     attackSpeed: 0.8
     digSpeed: 1
     miningLevel: 1
+    # DTBowAddon:
+    #arrowDamage: 1.0
+    #arrowSpeed: 0.5
+    #drawSpeed: 0.5
   multipliers:
     durability: 1.0
     attackDamage: 1.0
     attackSpeed: 1.0
     digSpeed: 1.0
-    armor: 1.0
-    armorToughness: 1.0
-  part-blacklist:
-    - ARMOR_CORE
-    - ARMOR_BINDING
-    - HELMET_FRAME
-    - CHESTPLATE_FRAME
-    - LEGGINGS_FRAME
-    - BOOTS_FRAME
+    # DTArmorAddon:
+    #armor: 1.0
+    #armorToughness: 1.0
+    # DTBowAddon:
+    #arrowDamage: 1.0
+    #arrowSpeed: 1.0
+    #drawSpeed: 1.0
+  # DTArmorAddon (already the default):
+  #part-blacklist:
+  #  - ARMOR_CORE
+  #  - ARMOR_BINDING
+  #  - HELMET_FRAME
+  #  - CHESTPLATE_FRAME
+  #  - LEGGINGS_FRAME
+  #  - BOOTS_FRAME
+  # DTBowAddon (already the default):
+  #extra-parts:
+  #  - BOW_LIMBS
+  #  - CROSSBOW_LIMBS
 
 stone:
   display-name: "<dark_gray>Stone</dark_gray>"
@@ -82,15 +109,17 @@ stone:
     attackDamage: 1.0
     attackSpeed: 1.0
     digSpeed: 1.0
-    armor: 1.0
-    armorToughness: 1.0
-  part-blacklist:
-    - ARMOR_CORE
-    - ARMOR_BINDING
-    - HELMET_FRAME
-    - CHESTPLATE_FRAME
-    - LEGGINGS_FRAME
-    - BOOTS_FRAME
+    # DTArmorAddon:
+    #armor: 1.0
+    #armorToughness: 1.0
+  # DTArmorAddon (already the default):
+  #part-blacklist:
+  #  - ARMOR_CORE
+  #  - ARMOR_BINDING
+  #  - HELMET_FRAME
+  #  - CHESTPLATE_FRAME
+  #  - LEGGINGS_FRAME
+  #  - BOOTS_FRAME
 
 copper:
   display-name: "<#ffa348>Copper</#ffa348>"
@@ -105,16 +134,18 @@ copper:
     attackDamage: 2.5
     attackSpeed: 0.8
     digSpeed: 2.5
-    armor: 1
-    armorDurability: 11
     miningLevel: 2
+    # DTArmorAddon:
+    #armor: 1
+    #armorDurability: 11
   multipliers:
     durability: 1.0
     attackDamage: 1.0
     attackSpeed: 1.0
     digSpeed: 1.0
-    armor: 1.0
-    armorToughness: 1.0
+    # DTArmorAddon:
+    #armor: 1.0
+    #armorToughness: 1.0
 
 
 iron:
@@ -130,19 +161,32 @@ iron:
     attackDamage: 3
     attackSpeed: 0.8
     digSpeed: 3
-    armor: 2
-    armorDurability: 15
-    armorToughness: 0.5
     miningLevel: 3
+    # DTArmorAddon:
+    #armor: 2
+    #armorDurability: 15
+    #armorToughness: 0.5
+    # DTBowAddon:
+    #arrowDamage: 1.2
+    #arrowSpeed: 0.5
+    #drawSpeed: 0.5
   multipliers:
     durability: 1.0
     attackDamage: 1.0
     attackSpeed: 1.0
     digSpeed: 1.0
-    armor: 1.0
-    armorToughness: 1.0
+    # DTArmorAddon:
+    #armor: 1.0
+    #armorToughness: 1.0
+    # DTBowAddon:
+    #arrowDamage: 1.0
+    #arrowSpeed: 1.0
+    #drawSpeed: 1.0
   modifiers:
     reinforced: 1
+  # DTBowAddon (already the default):
+  #extra-parts:
+  #  - CROSSBOW_STOCK
 
 
 gold:
@@ -158,16 +202,18 @@ gold:
     attackDamage: 3
     attackSpeed: 0.8
     digSpeed: 4
-    armor: 1
-    armorDurability: 7
     miningLevel: 2
+    # DTArmorAddon:
+    #armor: 1
+    #armorDurability: 7
   multipliers:
     durability: 0.5
     attackDamage: 1.0
     attackSpeed: 1.0
     digSpeed: 1.45
-    armor: 1.0
-    armorToughness: 1.0
+    # DTArmorAddon:
+    #armor: 1.0
+    #armorToughness: 1.0
 
 diamond:
   display-name: "<#38e8dd>Diamond</#38e8dd>"
@@ -182,17 +228,19 @@ diamond:
     attackDamage: 3.5
     attackSpeed: 0.8
     digSpeed: 4
-    armor: 3
-    armorDurability: 33
-    armorToughness: 1.0
     miningLevel: 4
+    # DTArmorAddon:
+    #armor: 3
+    #armorDurability: 33
+    #armorToughness: 1.0
   multipliers:
     durability: 1.0
     attackDamage: 1.0
     attackSpeed: 1.0
     digSpeed: 1.0
-    armor: 1.0
-    armorToughness: 1.0
+    # DTArmorAddon:
+    #armor: 1.0
+    #armorToughness: 1.0
 
 netherite:
   display-name: "<#2F2736>Netherite</#2F2736>"
@@ -217,39 +265,64 @@ netherite:
     attackDamage: 4
     attackSpeed: 0.8
     digSpeed: 4.5
-    armor: 3
-    armorDurability: 37
-    armorToughness: 2.0
     miningLevel: 4
+    # DTArmorAddon:
+    #armor: 3
+    #armorDurability: 37
+    #armorToughness: 2.0
   multipliers:
     durability: 1.00
     attackDamage: 1.0
     attackSpeed: 1.0
     digSpeed: 1.0
-    armor: 1.0
-    armorToughness: 1.0
+    # DTArmorAddon:
+    #armor: 1.0
+    #armorToughness: 1.0
   modifiers:
     fireproof: 1
 
-# For chainmail armor
-iron_chain:
-  display-name: "<gray>Chainmail</gray>"
-  materials:
-    - "minecraft:iron_chain"
-  stats:
-    armor: 1
-    armorDurability: 15
-    armorToughness: 0
-  multipliers:
-    armor: 1.0
-    armorToughness: 1.0
-  part-whitelist:
-    - ARMOR_CORE
-    - ARMOR_BINDING
-    - HELMET_FRAME
-    - CHESTPLATE_FRAME
-    - LEGGINGS_FRAME
-    - BOOTS_FRAME
+
+# DTArmorAddon adds this material the first time it loads. It's only here to show what it adds: if it's already
+# commented out here, the addon uncomments it instead of adding it again.
+#iron_chain:
+#  display-name: "<gray>Chainmail</gray>"
+#  colors:
+#    light: "#a7a7a7"
+#    medium: "#5f5f5f"
+#    dark: "#262626"
+#  materials:
+#    - "minecraft:iron_chain"
+#  stats:
+#    armor: 1
+#    armorDurability: 15
+#    armorToughness: 0
+#  multipliers:
+#    armor: 1.0
+#    armorToughness: 1.0
+#  part-whitelist:
+#    - ARMOR_CORE
+#    - ARMOR_BINDING
+#    - HELMET_FRAME
+#    - CHESTPLATE_FRAME
+#    - LEGGINGS_FRAME
+#    - BOOTS_FRAME
+
+# DTBowAddon adds this material the first time it loads, the same way.
+#string:
+#  display-name: "<white>String</white>"
+#  colors:
+#    light: "#ffffff"
+#    medium: "#dcdcdc"
+#    dark: "#8c8c8c"
+#  materials:
+#    - "minecraft:string"
+#  stats:
+#    durability: 60
+#    arrowDamage: 1.0
+#    arrowSpeed: 0.55
+#    drawSpeed: 0.55
+#  part-whitelist:
+#    - BOWSTRING
 
 # custom material example
 #sapphire:
@@ -261,22 +334,13 @@ iron_chain:
 #    attackDamage: 3.5
 #    attackSpeed: 0.8
 #    digSpeed: 5
-#    armor: 3
-#    armorToughness: 1.0
 #    miningLevel: 4
 #  multipliers:
 #    durability: 1.0
 #    attackDamage: 1.0
 #    attackSpeed: 1.0
 #    digSpeed: 1.0
-#    armor: 1.0
-#    armorToughness: 1.0
 #  part-blacklist:
-#    - ARMOR_CORE
-#    - ARMOR_BINDING
-#    - HELMET_FRAME
-#    - CHESTPLATE_FRAME
-#    - LEGGINGS_FRAME
-#    - BOOTS_FRAME
+#    - SPEAR_HEAD
 #  modifiers:
 #    frigid: 1

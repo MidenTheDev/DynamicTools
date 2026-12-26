@@ -21,71 +21,53 @@ import java.util.Set;
 public class ToolMaterial {
     private static final DynamicTools plugin = DynamicTools.getPlugin(DynamicTools.class);
 
-    private String id;
+    private final String id;
 
-    private double durability;
-    private double durabilityMultiplier;
+    // The material's values and multipliers for every stat, by stat index
+    private final double[] statValues;
+    private final double[] statMultipliers;
 
-    private double attackDamage;
-    private double attackDamageMultiplier;
+    private final int miningLevel;
 
-    private double attackSpeed;
-    private double attackSpeedMultiplier;
+    private final String displayName;
 
-    private double digSpeed;
-    private double digSpeedMultiplier;
-
-    private double armor;
-    private double armorMultiplier;
-
-    private double armorToughness;
-    private double armorToughnessMultiplier;
-    private double armorDurability;
-
-    private int miningLevel;
-
-    private String displayName;
-
-    private List<PartType> validParts;
-    private List<String> validInputMaterials;
+    private final List<PartType> validParts;
+    private final List<String> validInputMaterials;
     private final List<Tag<Material>> inputTags = new ArrayList<>();
     private final Set<Material> inputItems = new HashSet<>();
     private final Set<String> inputCustomItems = new HashSet<>();
 
     // Data from custom-attributes, added to the persistent data container of tools made with this material
-    private List<CustomItemData> customData;
+    private final List<CustomItemData> customData;
 
     // Multiplies how many of this material the Part Crafter uses for each part
-    private double materialCostRatio;
+    private final double materialCostRatio;
 
     // This material's values for the attributes in custom-attributes.yml, by attribute ID
-    private Map<String, CustomAttribute.MaterialValue> customAttributes;
+    private final Map<String, CustomAttribute.MaterialValue> customAttributes;
 
     // The modifiers this material gives tools and their levels
-    private Map<Modifier,Integer> modifiers;
+    private final Map<Modifier,Integer> modifiers;
 
     // The colors used for this material's part textures, null if it has none
-    private MaterialColors colors;
+    private final MaterialColors colors;
 
-
-
-    public ToolMaterial(String id, double durability, double durabilityMultiplier, double attackDamage, double attackDamageMultiplier, double attackSpeed, double attackSpeedMultiplier, double digSpeed, double digSpeedMultiplier, double armor, double armorMultiplier, double armorToughness, double armorToughnessMultiplier, double armorDurability, int miningLevel, String displayName, List<PartType> validParts, List<String> validInputMaterials, Map<Modifier,Integer> modifiers, MaterialColors colors, List<CustomItemData> customData, double materialCostRatio, Map<String, CustomAttribute.MaterialValue> customAttributes) {
+    /***
+     * @param statValues the material's value for every registered stat, by its position in Stat.values()
+     * @param statMultipliers the material's multiplier for every registered stat, by its position in Stat.values()
+     */
+    public ToolMaterial(String id, String displayName, int miningLevel, double[] statValues, double[] statMultipliers,
+                        List<PartType> validParts, List<String> validInputMaterials, Map<Modifier,Integer> modifiers,
+                        MaterialColors colors, List<CustomItemData> customData, double materialCostRatio,
+                        Map<String, CustomAttribute.MaterialValue> customAttributes) {
+        if (statValues.length != Stat.values().size() || statMultipliers.length != Stat.values().size()) {
+            throw new IllegalArgumentException("Material " + id + " needs a value and multiplier for each of the " + Stat.values().size() + " stats");
+        }
         this.id = id;
-        this.durability = durability;
-        this.durabilityMultiplier = durabilityMultiplier;
-        this.attackDamage = attackDamage;
-        this.attackDamageMultiplier = attackDamageMultiplier;
-        this.attackSpeed = attackSpeed;
-        this.attackSpeedMultiplier = attackSpeedMultiplier;
-        this.digSpeed = digSpeed;
-        this.digSpeedMultiplier = digSpeedMultiplier;
-        this.armor = armor;
-        this.armorMultiplier = armorMultiplier;
-        this.armorToughness = armorToughness;
-        this.armorToughnessMultiplier = armorToughnessMultiplier;
-        this.armorDurability = armorDurability;
-        this.miningLevel = miningLevel;
         this.displayName = displayName;
+        this.miningLevel = miningLevel;
+        this.statValues = statValues.clone();
+        this.statMultipliers = statMultipliers.clone();
         this.validParts = validParts;
         this.validInputMaterials = validInputMaterials;
         this.modifiers = modifiers;
@@ -198,51 +180,42 @@ public class ToolMaterial {
         return displayName;
     }
 
-    public double getDurability() {
-        return durability;
-    }
-
-    public double getDurabilityMultiplier() {
-        return durabilityMultiplier;
-    }
-
-    public double getAttackDamage() {
-        return attackDamage;
-    }
-
-    public double getAttackDamageMultiplier() {
-        return attackDamageMultiplier;
-    }
-
-    public double getDigSpeed() {
-        return digSpeed;
-    }
-
-    public double getDigSpeedMultiplier() {
-        return digSpeedMultiplier;
-    }
-
-    public double getArmor() {
-        return armor;
-    }
-
-    public double getArmorMultiplier() {
-        return armorMultiplier;
-    }
-
-    public double getArmorToughness() {
-        return armorToughness;
-    }
-
-    public double getArmorToughnessMultiplier() {
-        return armorToughnessMultiplier;
+    /***
+     * @return the material's value for a stat, from materials.yml or the stat's default
+     */
+    public double getStat(Stat stat) {
+        return statValues[stat.getIndex()];
     }
 
     /***
-     * @return the material's durability for armor. Uses the durability multiplier like tool durability does.
+     * @return the material's multiplier for a stat, from materials.yml or the stat's default
      */
-    public double getArmorDurability() {
-        return armorDurability;
+    public double getStatMultiplier(Stat stat) {
+        return statMultipliers[stat.getIndex()];
+    }
+
+    public double getDurability() {
+        return getStat(Stat.DURABILITY);
+    }
+
+    public double getDurabilityMultiplier() {
+        return getStatMultiplier(Stat.DURABILITY);
+    }
+
+    public double getAttackDamage() {
+        return getStat(Stat.ATTACK_DAMAGE);
+    }
+
+    public double getAttackDamageMultiplier() {
+        return getStatMultiplier(Stat.ATTACK_DAMAGE);
+    }
+
+    public double getDigSpeed() {
+        return getStat(Stat.MINING_SPEED);
+    }
+
+    public double getDigSpeedMultiplier() {
+        return getStatMultiplier(Stat.MINING_SPEED);
     }
 
     public int getMiningLevel() {
@@ -250,11 +223,11 @@ public class ToolMaterial {
     }
 
     public double getAttackSpeed() {
-        return attackSpeed;
+        return getStat(Stat.ATTACK_SPEED);
     }
 
     public double getAttackSpeedMultiplier() {
-        return attackSpeedMultiplier;
+        return getStatMultiplier(Stat.ATTACK_SPEED);
     }
 
     public List<PartType> getValidParts() {

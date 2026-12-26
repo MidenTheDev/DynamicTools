@@ -1,6 +1,7 @@
 package us.to.midensthings.dynamicTools.resourcepack;
 
 import us.to.midensthings.dynamicTools.DynamicTools;
+import us.to.midensthings.dynamicTools.addons.AddonResources;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -27,7 +28,7 @@ public final class Textures {
      * @return the texture, or null (with a warning) if it doesn't exist or isn't a valid image
      */
     public static BufferedImage read(Class<?> owner, String path) {
-        try (InputStream in = owner.getClassLoader().getResourceAsStream(path)) {
+        try (InputStream in = AddonResources.open(owner, path)) {
             if (in == null) {
                 plugin.getLogger().warning("Could not find the texture " + path + " in the jar of " + owner.getName());
                 return null;

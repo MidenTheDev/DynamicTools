@@ -1,20 +1,28 @@
 package us.to.midensthings.dynamicTools.tools;
 
 import org.bukkit.Material;
-import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import us.to.midensthings.dynamicTools.DynamicTools;
 import us.to.midensthings.dynamicTools.parts.PartType;
+import us.to.midensthings.dynamicTools.resourcepack.EquipmentModel;
+import us.to.midensthings.dynamicTools.resourcepack.ItemModelTemplate;
 import us.to.midensthings.dynamicTools.resourcepack.Textures;
 
 import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /***
- * A kind of tool, weapon or armor piece and the three parts it's made of. The built-in tool types are the constants in
- * this class. Addons can add their own in their onLoad, after registering any new part types they use:
+ * A kind of tool, weapon or other item and the three parts it's made of. The built-in tool types are the constants in
+ * this class. Addons can add their own in their onLoad, after registering any new part types and stats they use:
  * <pre>
  * ToolType hammer = ToolType.builder("hammer")
  *         .displayName("Hammer")
@@ -31,8 +39,19 @@ import java.util.Objects;
  * plugin.getToolTypeRegistry().register(hammer);
  * </pre>
  * The primary part counts fully towards the tool's stats, the secondary and tertiary parts count for half.
+ * A tool type decides which stats its tools have (attack damage, mining speed, an addon's armor...), which slot their
+ * attributes apply in, and how they're drawn.
  */
 public final class ToolType {
+
+    /***
+     * The tag of tool types that dig blocks. Modifiers for tools (TypeSets.onlyTools) go on these.
+     */
+    public static final String TAG_MINING = "mining";
+    /***
+     * The tag of melee weapons. Modifiers for weapons (TypeSets.onlyWeapons) go on these.
+     */
+    public static final String TAG_WEAPON = "weapon";
 
     // sword, base damage
     // axe, 25% more damage
@@ -48,58 +67,83 @@ public final class ToolType {
     public static final ToolType MACE = builtInTool("mace", 0.75, 0.375, PartType.MACE_CORE, false, true, BaseItem.fixed(Material.MACE));
     public static final ToolType SPEAR = builtInTool("spear", 0.66, 0.66, PartType.SPEAR_HEAD, false, true, BaseItem.tiered("SPEAR"));
 
-    // Armor (frame + core + binding = complete piece)
-    // The armor mods give vanilla iron armor's points (2/6/5/2) from iron's armor stat of 2,
-    // the durability mods are vanilla's per-piece durability (11/16/15/13) halved, as the parts add up to double the material's stat
-    public static final ToolType HELMET = builtInArmor("helmet", EquipmentSlot.HEAD, 0.5, 5.5, PartType.HELMET_FRAME);
-    public static final ToolType CHESTPLATE = builtInArmor("chestplate", EquipmentSlot.CHEST, 1.5, 8.0, PartType.CHESTPLATE_FRAME);
-    public static final ToolType LEGGINGS = builtInArmor("leggings", EquipmentSlot.LEGS, 1.25, 7.5, PartType.LEGGINGS_FRAME);
-    public static final ToolType BOOTS = builtInArmor("boots", EquipmentSlot.FEET, 0.5, 6.5, PartType.BOOTS_FRAME);
+    // Armor is in the official DTArmorAddon
 
     /***
      * The built-in tool types
      */
-    public static final List<ToolType> BUILT_IN = List.of(PICKAXE, AXE, SHOVEL, HOE, SWORD, MACE, SPEAR, HELMET, CHESTPLATE, LEGGINGS, BOOTS);
+    public static final List<ToolType> BUILT_IN = List.of(PICKAXE, AXE, SHOVEL, HOE, SWORD, MACE, SPEAR);
 
     private final String id;
     private final String displayName;
-    private final double attackDamageMod;
-    private final double attackSpeedMod;
     private final PartType primaryPart;
     private final PartType secondaryPart;
     private final PartType tertiaryPart;
     private final List<PartType> parts;
-    private final boolean miningTool;
-    private final boolean weapon;
+    private final List<String> partNames;
+    private final Map<Stat, Double> statMultipliers;
+    private final Stat durabilityStat;
+    // Sorted by stat registration order when the tool type is registered, which is the order of the lore lines
+    private List<Stat> stats;
+    private final Set<String> tags;
+    private final EquipmentSlotGroup attributeSlot;
     private final BaseItem baseItem;
-    private final Layers layers;
 
-    // Only used by armor
-    private final EquipmentSlot armorSlot;
-    private final double armorMod;
-    private final double armorDurabilityMod;
+    // How the tool is drawn
+    private final Layers layers;
+    private final boolean primaryLayerFromPartIcon;
+    private final boolean sharedBrightness;
+    private final Map<String, Layers> modelStates;
+    private final Map<String, BufferedImage> modelStateOverlays;
+    private final ItemModelTemplate itemModelTemplate;
+    private final String modelPath;
+    private final String itemModelParent;
+    private final EquipmentModel equipmentModel;
 
     private ToolType(Builder builder) {
         this.id = builder.id;
         this.displayName = builder.displayName != null ? builder.displayName : defaultDisplayName(builder.id);
-        this.attackDamageMod = builder.attackDamageMod;
-        this.attackSpeedMod = builder.attackSpeedMod;
         this.primaryPart = builder.primaryPart;
         this.secondaryPart = builder.secondaryPart;
         this.tertiaryPart = builder.tertiaryPart;
         this.parts = List.of(primaryPart, secondaryPart, tertiaryPart);
-        this.miningTool = builder.miningTool;
-        this.weapon = builder.weapon;
-        this.armorSlot = builder.armorSlot;
-        this.armorMod = builder.armorMod;
-        this.armorDurabilityMod = builder.armorDurabilityMod;
-        this.baseItem = builder.baseItem != null ? builder.baseItem : BaseItem.armorTiered(armorItemName(armorSlot));
+        this.partNames = List.copyOf(builder.partNames);
+        Map<Stat, Double> multipliers = new LinkedHashMap<>(builder.statMultipliers);
+        // durability() decides the durability stat's multiplier, otherwise stat(Stat.DURABILITY, x) can
+        if (builder.durabilityExplicit) {
+            multipliers.put(builder.durabilityStat, builder.durabilityMultiplier);
+        } else {
+            multipliers.putIfAbsent(builder.durabilityStat, 1.0);
+        }
+        this.statMultipliers = Collections.unmodifiableMap(multipliers);
+        this.durabilityStat = builder.durabilityStat;
+        this.stats = List.copyOf(multipliers.keySet());
+        this.tags = Collections.unmodifiableSet(new LinkedHashSet<>(builder.tags));
+        this.attributeSlot = builder.attributeSlot;
+        this.baseItem = builder.baseItem;
 
-        // Armor icons use the frame's part icon as the frame layer
-        BufferedImage primary = isArmor() ? primaryPart.getTexture() : builder.primaryTexture;
+        this.primaryLayerFromPartIcon = builder.primaryLayerFromPartIcon;
+        this.sharedBrightness = builder.sharedBrightness;
+        BufferedImage primary = primaryLayerFromPartIcon ? primaryPart.getTexture() : builder.primaryTexture;
         this.layers = primary != null && builder.secondaryTexture != null && builder.tertiaryTexture != null
                 ? new Layers(primary, builder.secondaryTexture, builder.tertiaryTexture)
                 : null;
+        // Model states without their own texture for a layer use the default layer
+        Map<String, Layers> states = new LinkedHashMap<>();
+        if (layers != null) {
+            builder.modelStates.forEach((name, state) -> states.put(name, new Layers(
+                    state.primary() != null && !primaryLayerFromPartIcon ? state.primary() : layers.primary(),
+                    state.secondary() != null ? state.secondary() : layers.secondary(),
+                    state.tertiary() != null ? state.tertiary() : layers.tertiary())));
+        }
+        this.modelStates = Collections.unmodifiableMap(states);
+        Map<String, BufferedImage> overlays = new LinkedHashMap<>(builder.modelStateOverlays);
+        overlays.keySet().retainAll(states.keySet());
+        this.modelStateOverlays = Collections.unmodifiableMap(overlays);
+        this.itemModelTemplate = builder.itemModelTemplate;
+        this.modelPath = builder.modelPath != null ? builder.modelPath : "tool/" + builder.id;
+        this.itemModelParent = builder.itemModelParent;
+        this.equipmentModel = builder.equipmentModel;
     }
 
     private static ToolType builtInTool(String id, double attackDamageMod, double attackSpeedMod, PartType head,
@@ -113,15 +157,6 @@ public final class ToolType {
                 .weapon(weapon)
                 .baseItem(baseItem)
                 .textures(Textures.builtIn(folder + "head.png"), Textures.builtIn(folder + "handle.png"), Textures.builtIn(folder + "binding.png"))
-                .build();
-    }
-
-    private static ToolType builtInArmor(String id, EquipmentSlot slot, double armorMod, double armorDurabilityMod, PartType frame) {
-        String folder = "textures/item/armor/" + id + "/";
-        return builder(id)
-                .armor(slot, armorMod, armorDurabilityMod)
-                .parts(frame, PartType.ARMOR_CORE, PartType.ARMOR_BINDING)
-                .armorTextures(Textures.builtIn(folder + "core.png"), Textures.builtIn(folder + "binding.png"))
                 .build();
     }
 
@@ -176,40 +211,73 @@ public final class ToolType {
     }
 
     /***
-     * @return true if this is a piece of armor rather than a tool or weapon
+     * @return the stats tools of this type have, including the durability stat, in the order of their lore lines
      */
+    public List<Stat> getStats() {
+        return stats;
+    }
+
+    /***
+     * @return true if tools of this type have the stat
+     */
+    public boolean hasStat(Stat stat) {
+        return statMultipliers.containsKey(stat);
+    }
+
+    /***
+     * @return how much this tool type multiplies the stat by, e.g. 1.25 attack damage for an axe, or 0 if it doesn't have the stat
+     */
+    public double getStatMultiplier(Stat stat) {
+        return statMultipliers.getOrDefault(stat, 0.0);
+    }
+
+    /***
+     * @return the stat that becomes the tool's max durability: Stat.DURABILITY unless the tool type uses another one
+     */
+    public Stat getDurabilityStat() {
+        return durabilityStat;
+    }
+
+    /***
+     * @return the tool type's tags, e.g. "mining" and "weapon", which modifiers use to pick the tools they go on (see TypeSets)
+     */
+    public Set<String> getTags() {
+        return tags;
+    }
+
+    public boolean hasTag(String tag) {
+        return tags.contains(tag);
+    }
+
+    /***
+     * @deprecated armor is in DTArmorAddon now, check for its tag with hasTag("armor") instead
+     */
+    @Deprecated(since = "1.1.0")
     public boolean isArmor() {
-        return armorSlot != null;
+        return hasTag("armor");
     }
 
     /***
-     * @return the slot the armor is worn in, or null if this isn't armor
-     */
-    public EquipmentSlot getArmorSlot() {
-        return armorSlot;
-    }
-
-    /***
-     * @return the slots the tool's attributes apply in: its armor slot for armor, the main hand for everything else
+     * @return the slots the tool's attributes apply in, e.g. the main hand for tools
      */
     public EquipmentSlotGroup getAttributeSlot() {
-        return isArmor() ? armorSlot.getGroup() : EquipmentSlotGroup.MAINHAND;
+        return attributeSlot;
     }
 
-    public double getArmorMod() {
-        return armorMod;
-    }
-
-    public double getArmorDurabilityMod() {
-        return armorDurabilityMod;
-    }
-
+    /***
+     * @deprecated use getStatMultiplier(Stat.ATTACK_DAMAGE)
+     */
+    @Deprecated(since = "1.1.0")
     public double getAttackDamageMod() {
-        return attackDamageMod;
+        return getStatMultiplier(Stat.ATTACK_DAMAGE);
     }
 
+    /***
+     * @deprecated use getStatMultiplier(Stat.ATTACK_SPEED)
+     */
+    @Deprecated(since = "1.1.0")
     public double getAttackSpeedMod() {
-        return attackSpeedMod;
+        return getStatMultiplier(Stat.ATTACK_SPEED);
     }
 
     public List<PartType> getParts() {
@@ -229,17 +297,32 @@ public final class ToolType {
     }
 
     /***
-     * @return true if this tool type digs blocks, and so has a mining speed. Modifiers for tools (TypeSets.onlyTools) go on these.
+     * @return what each part is called on this tool type, e.g. "Head", "Handle" and "Binding"
      */
-    public boolean isMiningTool() {
-        return miningTool;
+    public List<String> getPartNames() {
+        return partNames;
     }
 
     /***
-     * @return true if this tool type is a weapon. Modifiers for weapons (TypeSets.onlyWeapons) go on these.
+     * @param index 0 for the primary part, 1 for the secondary and 2 for the tertiary
+     * @return what the part is called on this tool type, e.g. "Head"
+     */
+    public String getPartName(int index) {
+        return partNames.get(index);
+    }
+
+    /***
+     * @return true if this tool type digs blocks, and so has a mining speed. Modifiers for tools (TypeSets.onlyTools) go on these.
+     */
+    public boolean isMiningTool() {
+        return hasTag(TAG_MINING);
+    }
+
+    /***
+     * @return true if this tool type is a melee weapon. Modifiers for weapons (TypeSets.onlyWeapons) go on these.
      */
     public boolean isWeapon() {
-        return weapon;
+        return hasTag(TAG_WEAPON);
     }
 
     /***
@@ -256,6 +339,64 @@ public final class ToolType {
         return layers;
     }
 
+    /***
+     * @return true if the primary layer is the primary part's icon, like armor, instead of a texture of its own
+     */
+    public boolean isPrimaryLayerFromPartIcon() {
+        return primaryLayerFromPartIcon;
+    }
+
+    /***
+     * @return true if the three layers are recolored with one brightness range, so each stays as light or dark compared to the others
+     */
+    public boolean hasSharedBrightness() {
+        return sharedBrightness;
+    }
+
+    /***
+     * @return the layers of each extra model state (e.g. a bow being pulled), by name, with the default layers filled in
+     * where the state doesn't have its own. Empty if the tool type has none or has no layers.
+     */
+    public Map<String, Layers> getModelStates() {
+        return modelStates;
+    }
+
+    /***
+     * @return the overlay of a model state, drawn on top of its layers without being recolored, or null if it has none
+     */
+    public BufferedImage getModelStateOverlay(String state) {
+        return modelStateOverlays.get(state);
+    }
+
+    /***
+     * @return what puts the models of the model states together into the tool's item model
+     */
+    public ItemModelTemplate getItemModelTemplate() {
+        return itemModelTemplate;
+    }
+
+    /***
+     * @return where the tool's generated item model is, under assets/dynamictools/items, e.g. "tool/pickaxe".
+     * Its textures and models are in folders of the same name.
+     */
+    public String getModelPath() {
+        return modelPath;
+    }
+
+    /***
+     * @return the parent of the generated models, which decides how the tool is held, e.g. minecraft:item/handheld
+     */
+    public String getItemModelParent() {
+        return itemModelParent;
+    }
+
+    /***
+     * @return how the tool is drawn while worn, or null if it isn't worn or keeps its base item's look
+     */
+    public EquipmentModel getEquipmentModel() {
+        return equipmentModel;
+    }
+
     public String getDisplayName() {
         return displayName;
     }
@@ -267,25 +408,27 @@ public final class ToolType {
         return BUILT_IN.contains(this);
     }
 
+    /***
+     * Checks that every stat is registered and sorts them into the order of their lore lines.
+     * Called by the registry when the tool type is registered.
+     */
+    void prepareStats(StatRegistry registry) {
+        for (Stat stat : statMultipliers.keySet()) {
+            if (registry.get(stat.getId()) != stat) {
+                throw new IllegalArgumentException("Tool type " + id + " uses the stat " + stat.getId() + ", which isn't registered. Register it first.");
+            }
+        }
+        List<Stat> sorted = new ArrayList<>(statMultipliers.keySet());
+        sorted.sort(Comparator.comparingInt(Stat::getIndex));
+        this.stats = List.copyOf(sorted);
+    }
+
     @Override
     public String toString() {
         return id;
     }
 
-    private static String armorItemName(EquipmentSlot slot) {
-        if (slot == null) {
-            return null;
-        }
-        return switch (slot) {
-            case HEAD -> "HELMET";
-            case CHEST -> "CHESTPLATE";
-            case LEGS -> "LEGGINGS";
-            case FEET -> "BOOTS";
-            default -> throw new IllegalArgumentException("Armor can only be worn on the head, chest, legs or feet");
-        };
-    }
-
-    private static String defaultDisplayName(String id) {
+    static String defaultDisplayName(String id) {
         StringBuilder displayName = new StringBuilder();
         for (String word : id.split("_")) {
             if (word.isEmpty()) {
@@ -300,8 +443,7 @@ public final class ToolType {
     }
 
     /***
-     * The grayscale layers of a finished tool or piece of armor, positioned where each part sits on it.
-     * For tools these are the head, handle and binding, for armor the frame, core and binding.
+     * The grayscale layers of a finished tool, positioned where each part sits on it, e.g. the head, handle and binding.
      */
     public record Layers(BufferedImage primary, BufferedImage secondary, BufferedImage tertiary) {}
 
@@ -326,7 +468,7 @@ public final class ToolType {
 
         /***
          * @param name the end of the vanilla armor's names, e.g. "HELMET" for LEATHER_HELMET, CHAINMAIL_HELMET, IRON_HELMET and DIAMOND_HELMET
-         * @return the leather, chainmail, iron or diamond armor for the mining level of the armor's frame
+         * @return the leather, chainmail, iron or diamond armor for the mining level of the primary part's material
          * @throws IllegalArgumentException if one of the four items doesn't exist
          */
         static BaseItem armorTiered(String name) {
@@ -358,20 +500,28 @@ public final class ToolType {
     public static final class Builder {
         private final String id;
         private String displayName;
-        private double attackDamageMod = 1.0;
-        private double attackSpeedMod = 1.0;
         private PartType primaryPart;
         private PartType secondaryPart;
         private PartType tertiaryPart;
-        private boolean miningTool;
-        private boolean weapon;
+        private List<String> partNames = List.of("Head", "Handle", "Binding");
+        private final Map<Stat, Double> statMultipliers = new LinkedHashMap<>();
+        private Stat durabilityStat = Stat.DURABILITY;
+        private double durabilityMultiplier = 1.0;
+        private boolean durabilityExplicit;
+        private final Set<String> tags = new LinkedHashSet<>();
+        private EquipmentSlotGroup attributeSlot = EquipmentSlotGroup.MAINHAND;
         private BaseItem baseItem;
-        private EquipmentSlot armorSlot;
-        private double armorMod;
-        private double armorDurabilityMod;
         private BufferedImage primaryTexture;
         private BufferedImage secondaryTexture;
         private BufferedImage tertiaryTexture;
+        private boolean primaryLayerFromPartIcon;
+        private boolean sharedBrightness;
+        private final Map<String, Layers> modelStates = new LinkedHashMap<>();
+        private final Map<String, BufferedImage> modelStateOverlays = new LinkedHashMap<>();
+        private ItemModelTemplate itemModelTemplate = ItemModelTemplate.DEFAULT;
+        private String modelPath;
+        private String itemModelParent = "minecraft:item/handheld";
+        private EquipmentModel equipmentModel;
 
         private Builder(String id) {
             this.id = Objects.requireNonNull(id, "id");
@@ -388,8 +538,8 @@ public final class ToolType {
 
         /***
          * Sets the three parts the tool is made of. Each combination of parts can only make one tool type.
-         * @param primary the head, blade or armor frame, which counts fully towards the stats and sets the mining level
-         * @param secondary the handle or armor core, which counts for half
+         * @param primary the head or blade, which counts fully towards the stats and sets the mining level
+         * @param secondary the handle, which counts for half
          * @param tertiary the binding, which counts for half
          */
         public Builder parts(PartType primary, PartType secondary, PartType tertiary) {
@@ -400,58 +550,108 @@ public final class ToolType {
         }
 
         /***
-         * @param attackDamageMod multiplies the attack damage from the materials. The sword is 1, the axe 1.25. Defaults to 1.
+         * Sets what the parts are called in the Tool Inspector. Defaults to "Head", "Handle" and "Binding".
+         * The lowercase names are also used for the layer texture files.
+         */
+        public Builder partNames(String primary, String secondary, String tertiary) {
+            this.partNames = List.of(primary, secondary, tertiary);
+            return this;
+        }
+
+        /***
+         * Gives tools of this type a stat, at its value from the materials.
+         */
+        public Builder stat(Stat stat) {
+            return stat(stat, 1.0);
+        }
+
+        /***
+         * Gives tools of this type a stat.
+         * @param multiplier multiplies the stat's value from the materials, e.g. 1.25 for an axe's attack damage
+         */
+        public Builder stat(Stat stat, double multiplier) {
+            statMultipliers.put(Objects.requireNonNull(stat, "stat"), multiplier);
+            return this;
+        }
+
+        /***
+         * Gives tools of this type attack damage, the same as stat(Stat.ATTACK_DAMAGE, attackDamageMod).
+         * @param attackDamageMod multiplies the attack damage from the materials. The sword is 1, the axe 1.25.
          */
         public Builder attackDamageMod(double attackDamageMod) {
-            this.attackDamageMod = attackDamageMod;
-            return this;
+            return stat(Stat.ATTACK_DAMAGE, attackDamageMod);
         }
 
         /***
-         * @param attackSpeedMod multiplies the attack speed from the materials. The sword is 1, the pickaxe 0.75. Defaults to 1.
+         * Gives tools of this type attack speed, the same as stat(Stat.ATTACK_SPEED, attackSpeedMod).
+         * @param attackSpeedMod multiplies the attack speed from the materials. The sword is 1, the pickaxe 0.75.
          */
         public Builder attackSpeedMod(double attackSpeedMod) {
-            this.attackSpeedMod = attackSpeedMod;
+            return stat(Stat.ATTACK_SPEED, attackSpeedMod);
+        }
+
+        /***
+         * Sets which stat becomes the tool's max durability. Defaults to Stat.DURABILITY, multiplied by 1.
+         * @param multiplier multiplies the stat's value from the materials
+         */
+        public Builder durability(Stat stat, double multiplier) {
+            this.durabilityStat = Objects.requireNonNull(stat, "stat");
+            this.durabilityMultiplier = multiplier;
+            this.durabilityExplicit = true;
             return this;
         }
 
         /***
-         * @param miningTool true if the tool digs blocks: it gets a mining speed, and modifiers for tools. Its base item
-         *                   should be a vanilla tool, which decides which blocks it mines quickly.
+         * @param miningTool true if the tool digs blocks: it gets the mining speed stat and the "mining" tag, so it
+         *                   gets modifiers for tools. Its base item should be a vanilla tool, which decides which blocks it mines quickly.
          */
         public Builder miningTool(boolean miningTool) {
-            this.miningTool = miningTool;
+            if (miningTool) {
+                tags.add(TAG_MINING);
+                statMultipliers.putIfAbsent(Stat.MINING_SPEED, 1.0);
+            } else {
+                tags.remove(TAG_MINING);
+                statMultipliers.remove(Stat.MINING_SPEED);
+            }
             return this;
         }
 
         /***
-         * @param weapon true if the tool is a weapon, so it gets modifiers for weapons
+         * @param weapon true if the tool is a melee weapon: it gets the "weapon" tag, so it gets modifiers for weapons
          */
         public Builder weapon(boolean weapon) {
-            this.weapon = weapon;
+            if (weapon) {
+                tags.add(TAG_WEAPON);
+            } else {
+                tags.remove(TAG_WEAPON);
+            }
             return this;
         }
 
         /***
-         * @param baseItem the vanilla item the tool is made from at each mining level. Required for tools and weapons.
-         *                 Armor defaults to the vanilla armor for its slot (leather, chainmail, iron or diamond).
+         * Adds tags, which modifiers use to pick the tools they go on (see TypeSets.withTag), e.g. "ranged".
+         */
+        public Builder tags(String... tags) {
+            for (String tag : tags) {
+                this.tags.add(tag.toLowerCase(Locale.ROOT));
+            }
+            return this;
+        }
+
+        /***
+         * @param attributeSlot the slots the tool's attributes apply in, and where it counts towards custom attributes.
+         *                      Defaults to the main hand. Armor uses its armor slot, e.g. EquipmentSlotGroup.HEAD.
+         */
+        public Builder attributeSlot(EquipmentSlotGroup attributeSlot) {
+            this.attributeSlot = Objects.requireNonNull(attributeSlot, "attributeSlot");
+            return this;
+        }
+
+        /***
+         * @param baseItem the vanilla item the tool is made from at each mining level. Required.
          */
         public Builder baseItem(BaseItem baseItem) {
             this.baseItem = baseItem;
-            return this;
-        }
-
-        /***
-         * Makes this a piece of armor. Armor has armor and armor toughness instead of attack damage and speed.
-         * @param slot where it's worn: HEAD, CHEST, LEGS or FEET
-         * @param armorMod multiplies the armor from the materials. The chestplate is 1.5, the helmet 0.5.
-         * @param armorDurabilityMod multiplies the armor durability from the materials. The chestplate is 8, the helmet 5.5.
-         */
-        public Builder armor(EquipmentSlot slot, double armorMod, double armorDurabilityMod) {
-            armorItemName(slot);
-            this.armorSlot = slot;
-            this.armorMod = armorMod;
-            this.armorDurabilityMod = armorDurabilityMod;
             return this;
         }
 
@@ -463,28 +663,107 @@ public final class ToolType {
             this.primaryTexture = primary;
             this.secondaryTexture = secondary;
             this.tertiaryTexture = tertiary;
+            this.primaryLayerFromPartIcon = false;
             return this;
         }
 
         /***
-         * Sets the core and binding layers of the armor's icon. The frame layer is the frame part's texture.
-         * Without them, or if the frame part has no texture, the armor keeps its base item's vanilla look.
+         * Draws finished tools with the primary part's icon as the primary layer, like armor uses its frame,
+         * and these as the other two layers. Without them, or if the primary part has no texture, the tool keeps
+         * its base item's vanilla look.
          */
-        public Builder armorTextures(BufferedImage core, BufferedImage binding) {
-            this.secondaryTexture = core;
-            this.tertiaryTexture = binding;
+        public Builder texturesWithPartIcon(BufferedImage secondary, BufferedImage tertiary) {
+            this.primaryTexture = null;
+            this.secondaryTexture = secondary;
+            this.tertiaryTexture = tertiary;
+            this.primaryLayerFromPartIcon = true;
             return this;
         }
 
         /***
-         * @throws IllegalStateException if the parts aren't set, or a tool or weapon has no base item
+         * Recolors the three layers with one brightness range, so each layer stays as light or dark compared to the
+         * others, instead of stretching each layer over all of the material's colors. Armor does this.
+         */
+        public Builder sharedBrightness(boolean sharedBrightness) {
+            this.sharedBrightness = sharedBrightness;
+            return this;
+        }
+
+        /***
+         * Adds a model state: another set of layers the tool is drawn with in some situations, like a bow being pulled.
+         * A model is generated for each state of each combination of materials, and the item model template decides
+         * when each one is shown. Without a template, model states aren't shown.
+         * @param name the state's name, only lowercase letters, numbers and _
+         * @param primary the state's primary layer, or null to use the default one
+         * @param secondary the state's secondary layer, or null to use the default one
+         * @param tertiary the state's tertiary layer, or null to use the default one
+         */
+        public Builder modelState(String name, BufferedImage primary, BufferedImage secondary, BufferedImage tertiary) {
+            if (!name.matches("[a-z0-9_]+") || name.equals(us.to.midensthings.dynamicTools.resourcepack.ResourcePackGenerator.DEFAULT_STATE)) {
+                throw new IllegalArgumentException("Invalid model state name " + name);
+            }
+            modelStates.put(name, new Layers(primary, secondary, tertiary));
+            return this;
+        }
+
+        /***
+         * Adds a model state with an overlay: a texture drawn on top of the three layers as it is, without being
+         * recolored, e.g. the arrow on a bow being pulled. See modelState(String, BufferedImage, BufferedImage, BufferedImage).
+         */
+        public Builder modelState(String name, BufferedImage primary, BufferedImage secondary, BufferedImage tertiary, BufferedImage overlay) {
+            modelState(name, primary, secondary, tertiary);
+            if (overlay != null) {
+                modelStateOverlays.put(name, overlay);
+            }
+            return this;
+        }
+
+        /***
+         * @param template puts the models of the model states together into the tool's item model. Defaults to only the default model.
+         */
+        public Builder itemModelTemplate(ItemModelTemplate template) {
+            this.itemModelTemplate = Objects.requireNonNull(template, "template");
+            return this;
+        }
+
+        /***
+         * @param modelPath where the generated item model goes, under assets/dynamictools/items. Defaults to "tool/&lt;id&gt;".
+         */
+        public Builder modelPath(String modelPath) {
+            this.modelPath = modelPath;
+            return this;
+        }
+
+        /***
+         * @param parent the parent of the generated models. Defaults to minecraft:item/handheld, which is held like a
+         *               tool. minecraft:item/generated is held flat, like armor.
+         */
+        public Builder itemModelParent(String parent) {
+            this.itemModelParent = Objects.requireNonNull(parent, "parent");
+            return this;
+        }
+
+        /***
+         * @param equipmentModel how tools of this type are drawn while worn. The base item has to be wearable,
+         *                       or the tool gets an equippable component for its attribute slot.
+         */
+        public Builder equipment(EquipmentModel equipmentModel) {
+            this.equipmentModel = equipmentModel;
+            return this;
+        }
+
+        /***
+         * @throws IllegalStateException if the parts or the base item aren't set, or the model path is invalid
          */
         public ToolType build() {
             if (primaryPart == null) {
                 throw new IllegalStateException("Tool type " + id + " needs its parts set");
             }
-            if (armorSlot == null && baseItem == null) {
+            if (baseItem == null) {
                 throw new IllegalStateException("Tool type " + id + " needs a base item");
+            }
+            if (modelPath != null && !modelPath.matches("[a-z0-9_]+(/[a-z0-9_]+)*")) {
+                throw new IllegalStateException("Tool type " + id + " has an invalid model path " + modelPath);
             }
             return new ToolType(this);
         }

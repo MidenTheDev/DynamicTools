@@ -9,6 +9,7 @@ import io.papermc.paper.datacomponent.item.Equippable;
 import net.kyori.adventure.key.Key;
 import org.bukkit.inventory.ItemStack;
 import us.to.midensthings.dynamicTools.DynamicTools;
+import us.to.midensthings.dynamicTools.modifiers.PartSlot;
 import us.to.midensthings.dynamicTools.parts.PartType;
 import us.to.midensthings.dynamicTools.tools.ToolMaterial;
 import us.to.midensthings.dynamicTools.tools.ToolType;
@@ -17,7 +18,6 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,51 +25,50 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
-import java.util.function.Function;
-import java.util.logging.Level;
 import java.util.stream.Stream;
 
 /***
  * Generates the textures, models and item model definitions for parts and tools into assets/dynamictools.
  * <pre>
- * textures/item/part/&lt;material&gt;/&lt;texture&gt;.png             part icons (base_&lt;part&gt;.png) recolored with the material's colors
- * textures/item/tool/&lt;tool&gt;/&lt;material&gt;/&lt;layer&gt;.png        tool layers (tool/&lt;tool&gt;/&lt;layer&gt;.png) recolored the same way
- * textures/item/armor/&lt;armor&gt;/&lt;material&gt;/&lt;layer&gt;.png      armor icon core and binding layers (armor/&lt;armor&gt;/core.png
- *                                                              and binding.png) recolored the same way, the frame layer is the frame's part icon
- * models/item/part/&lt;material&gt;/&lt;part&gt;.json                  one model per part of each material
- * models/item/tool/&lt;tool&gt;/&lt;head&gt;/&lt;handle&gt;/&lt;binding&gt;.json  the tool layers stacked into a finished tool
- * models/item/armor/&lt;armor&gt;/&lt;frame&gt;/&lt;core&gt;/&lt;binding&gt;.json the armor icon layers stacked into a finished piece
- * items/part, items/tool, items/armor                          pick the model from the item's custom_model_data string
- * textures/entity/equipment/&lt;layer type&gt;/&lt;material&gt;/&lt;layer&gt;.png  worn armor layers (equipment/&lt;layer type&gt;/&lt;layer&gt;.png) recolored
- * equipment/armor/&lt;frame&gt;/&lt;core&gt;/&lt;binding&gt;.json             the worn layers stacked core, frame, binding
+ * textures/item/part/&lt;material&gt;/&lt;part&gt;.png                   part icons (PartType.getTexture) recolored with the material's colors
+ * models/item/part/&lt;material&gt;/&lt;part&gt;.json                     one model per part of each material
+ * textures/item/&lt;model path&gt;/&lt;material&gt;/&lt;layer&gt;.png          tool layers (ToolType.getLayers) recolored the same way,
+ *                                                                 e.g. textures/item/tool/pickaxe/iron/head.png
+ * models/item/&lt;model path&gt;/&lt;primary&gt;/&lt;secondary&gt;/&lt;tertiary&gt;.json  the layers stacked into a finished tool
+ * textures|models/item/&lt;model path&gt;.&lt;state&gt;/...                the same for each model state, e.g. a bow being pulled
+ * items/part/&lt;part&gt;, items/&lt;model path&gt;                         pick the model from the item's custom_model_data string
+ * textures/entity/equipment/&lt;layer type&gt;/&lt;equipment&gt;/&lt;material&gt;/&lt;slot&gt;.png  worn layers (EquipmentModel) recolored
+ * equipment/&lt;equipment&gt;/&lt;primary&gt;/&lt;secondary&gt;/&lt;tertiary&gt;.json   the worn layers stacked
  * </pre>
  * Parts and tools of materials without colors use the uncolored textures in the base folders.
- * Tool types without all three layers aren't generated and keep their vanilla look, and worn armor keeps its vanilla look
- * unless both humanoid and humanoid_leggings have all three layers.
+ * Tool types without all three layers aren't generated and keep their vanilla look.
  */
 public class ResourcePackGenerator {
     private static final DynamicTools plugin = DynamicTools.getPlugin(DynamicTools.class);
 
     public static final String NAMESPACE = "dynamictools";
+    /***
+     * The name of a tool's normal model in an ItemModelTemplate's models
+     */
+    public static final String DEFAULT_STATE = "default";
 
-    // Everything in these folders is generated, so files in them that aren't generated any more get deleted
+    // Everything in these folders is generated, so files in them that aren't generated any more get deleted.
+    // The folders of each tool type's model path are added to these. tool and armor are always cleaned up, so the files
+    // of an addon that was removed (like armor from DTArmorAddon, or armor from before it moved there) don't stay behind.
     private static final List<String> GENERATED_FOLDERS = List.of(
-            "textures/item/part", "textures/item/tool", "textures/item/armor",
-            "models/item/part", "models/item/tool", "models/item/armor",
-            "items/part", "items/tool", "items/armor",
-            "equipment/armor", "textures/entity/equipment/humanoid", "textures/entity/equipment/humanoid_leggings");
-
-    // The equipment layer types worn armor is drawn with: humanoid for helmets, chestplates and boots, humanoid_leggings for leggings
-    private static final List<String> EQUIPMENT_LAYER_TYPES = List.of("humanoid", "humanoid_leggings");
+            "textures/item/part", "models/item/part", "items/part",
+            "textures/item/tool", "models/item/tool", "items/tool",
+            "textures/item/armor", "models/item/armor", "items/armor",
+            "equipment", "textures/entity/equipment");
 
     private static final Gson GSON = new Gson();
-    // Part item icons come from each part type's texture (PartType.getTexture), the finished tool layers from each tool
-    // type's layers (ToolType.getLayers). Worn armor layers, from textures/equipment/<layer type>/frame.png, core.png and binding.png
-    private static final Map<String, ToolType.Layers> EQUIPMENT_LAYERS = loadEquipmentLayers();
 
     // Path relative to assets/dynamictools -> file contents
     private final Map<String, byte[]> files = new TreeMap<>();
@@ -111,16 +110,24 @@ public class ResourcePackGenerator {
                 generatePart(partType, partType.getTexture(), materials);
             }
         }
+        Set<String> generatedFolders = new LinkedHashSet<>(GENERATED_FOLDERS);
+        // Tool types sharing an equipment model share its assets
+        Map<EquipmentModel, List<ToolType>> equipment = new LinkedHashMap<>();
         for (ToolType toolType : ToolType.values()) {
             if (hasTextures(toolType)) {
                 generateTool(toolType, materials);
+                String topFolder = toolType.getModelPath().split("/")[0];
+                generatedFolders.addAll(List.of("textures/item/" + topFolder, "models/item/" + topFolder, "items/" + topFolder));
+            }
+            if (hasEquipmentTextures(toolType)) {
+                equipment.computeIfAbsent(toolType.getEquipmentModel(), model -> new ArrayList<>()).add(toolType);
             }
         }
-        if (hasEquipmentTextures()) {
-            generateEquipment(materials);
+        for (Map.Entry<EquipmentModel, List<ToolType>> entry : equipment.entrySet()) {
+            generateEquipment(entry.getKey(), entry.getValue(), materials);
         }
 
-        return write(assetsFolder, force);
+        return write(assetsFolder, generatedFolders, force);
     }
 
     private void generatePart(PartType partType, BufferedImage baseTexture, List<ToolMaterial> materials) throws IOException {
@@ -136,123 +143,181 @@ public class ResourcePackGenerator {
                 continue;
             }
             String texturePath = "part/" + material.getId() + "/" + texture;
-            // Armor frame icons (also the frame layer of the armor icons) are only the material's dark color
             float[] range = TextureRecolorer.luminanceRange(baseTexture);
-            addTexture(texturePath, TextureRecolorer.recolor(baseTexture, material.getColors(), range[0], range[1],
-                    isArmorFrame(partType) ? TextureRecolorer.ColorRange.DARK_ONLY : TextureRecolorer.ColorRange.FULL));
+            addTexture(texturePath, TextureRecolorer.recolor(baseTexture, material.getColors(), range[0], range[1], partType.getColorRange()));
             String model = addModel("part/" + material.getId() + "/" + part, "minecraft:item/generated", texturePath);
-            cases.add(selectCase(material.getId(), model));
+            cases.add(selectCase(material.getId(), modelReference(model)));
         }
-        addItemDefinition("part/" + part, cases, baseModel);
+        addItemDefinition("part/" + part, cases, modelReference(baseModel));
     }
 
     private void generateTool(ToolType toolType, List<ToolMaterial> materials) throws IOException {
-        String tool = getItemFolder(toolType) + "/" + toolType.getId();
+        String path = toolType.getModelPath();
         String[] layerNames = getLayerNames(toolType);
-        ToolType.Layers layers = toolType.getLayers();
-        // Tools are held at an angle, armor icons are flat like vanilla armor
-        String parent = toolType.isArmor() ? "minecraft:item/generated" : "minecraft:item/handheld";
+        List<PartType> parts = toolType.getParts();
 
-        // Recolor each layer for every material that can make that part.
-        // Armor icons use the frame's part icon as the frame layer, which generatePart already recolored.
-        if (!toolType.isArmor()) {
-            addTexture(tool + "/base/" + layerNames[0], layers.primary());
-            for (ToolMaterial material : materialsFor(materials, toolType.getPrimaryPart())) {
-                addTexture(tool + "/" + material.getId() + "/" + layerNames[0], TextureRecolorer.recolor(layers.primary(), material.getColors()));
+        // The default model and every model state, each with its own layers
+        Map<String, ToolType.Layers> states = new LinkedHashMap<>();
+        states.put(DEFAULT_STATE, toolType.getLayers());
+        states.putAll(toolType.getModelStates());
+
+        // Recolor each layer of each state for every material that can make that part. A state's layer that's the same
+        // image as the default layer reuses its textures. A primary layer that's the part's icon was already recolored by generatePart.
+        for (Map.Entry<String, ToolType.Layers> state : states.entrySet()) {
+            ToolType.Layers layers = state.getValue();
+            BufferedImage[] images = {layers.primary(), layers.secondary(), layers.tertiary()};
+            // Each layer is stretched over the material's colors, unless the tool type shares one brightness range across its layers
+            float[] sharedRange = toolType.hasSharedBrightness() ? TextureRecolorer.luminanceRange(images) : null;
+            for (int i = 0; i < 3; i++) {
+                if (!ownsLayer(toolType, state.getKey(), i)) {
+                    continue;
+                }
+                String folder = statePath(path, state.getKey());
+                float[] range = sharedRange != null ? sharedRange : TextureRecolorer.luminanceRange(images[i]);
+                addTexture(folder + "/base/" + layerNames[i], images[i]);
+                for (ToolMaterial material : materialsFor(materials, parts.get(i))) {
+                    addTexture(folder + "/" + material.getId() + "/" + layerNames[i], TextureRecolorer.recolor(images[i], material.getColors(),
+                            range[0], range[1], TextureRecolorer.ColorRange.FULL));
+                }
             }
         }
-        addTexture(tool + "/base/" + layerNames[1], layers.secondary());
-        addTexture(tool + "/base/" + layerNames[2], layers.tertiary());
-        // Tool layers are each stretched over the material's colors. Armor layers share one brightness range,
-        // so each layer stays as light or dark compared to the others as it's drawn.
-        float[] secondaryRange = toolType.isArmor()
-                ? TextureRecolorer.luminanceRange(layers.primary(), layers.secondary(), layers.tertiary())
-                : TextureRecolorer.luminanceRange(layers.secondary());
-        float[] tertiaryRange = toolType.isArmor() ? secondaryRange : TextureRecolorer.luminanceRange(layers.tertiary());
-        for (ToolMaterial material : materialsFor(materials, toolType.getSecondaryPart())) {
-            addTexture(tool + "/" + material.getId() + "/" + layerNames[1], TextureRecolorer.recolor(layers.secondary(), material.getColors(),
-                    secondaryRange[0], secondaryRange[1], TextureRecolorer.ColorRange.FULL));
-        }
-        for (ToolMaterial material : materialsFor(materials, toolType.getTertiaryPart())) {
-            addTexture(tool + "/" + material.getId() + "/" + layerNames[2], TextureRecolorer.recolor(layers.tertiary(), material.getColors(),
-                    tertiaryRange[0], tertiaryRange[1], TextureRecolorer.ColorRange.FULL));
+
+        // States with an overlay draw it on top of everything, as it is
+        Map<String, String> overlays = new LinkedHashMap<>();
+        for (String state : states.keySet()) {
+            BufferedImage overlay = toolType.getModelStateOverlay(state);
+            if (overlay != null) {
+                addTexture(statePath(path, state) + "/overlay", overlay);
+                overlays.put(state, statePath(path, state) + "/overlay");
+            }
         }
 
-        // The secondary part (handle or core) is drawn at the back, then the primary part (head or frame), then the binding on top
-        String baseModel = addModel(tool + "/base", parent,
-                tool + "/base/" + layerNames[1], primaryTexture(toolType, "base"), tool + "/base/" + layerNames[2]);
+        // The secondary part (handle) is drawn at the back, then the primary part (head), then the tertiary part (binding) on top
+        Map<String, JsonObject> baseModels = new LinkedHashMap<>();
+        for (String state : states.keySet()) {
+            String model = addModel(statePath(path, state) + "/base", toolType.getItemModelParent(), withOverlay(overlays.get(state),
+                    layerTexture(toolType, state, 1, "base"), layerTexture(toolType, state, 0, "base"), layerTexture(toolType, state, 2, "base")));
+            baseModels.put(state, modelReference(model));
+        }
 
         JsonArray cases = new JsonArray();
-        for (ToolMaterial primary : materialsFor(materials, toolType.getPrimaryPart())) {
-            for (ToolMaterial secondary : materialsFor(materials, toolType.getSecondaryPart())) {
-                for (ToolMaterial tertiary : materialsFor(materials, toolType.getTertiaryPart())) {
+        for (ToolMaterial primary : materialsFor(materials, parts.get(0))) {
+            for (ToolMaterial secondary : materialsFor(materials, parts.get(1))) {
+                for (ToolMaterial tertiary : materialsFor(materials, parts.get(2))) {
                     String combination = getModelData(primary, secondary, tertiary);
-                    String model = addModel(tool + "/" + combination, parent,
-                            tool + "/" + secondary.getId() + "/" + layerNames[1],
-                            primaryTexture(toolType, primary.getId()),
-                            tool + "/" + tertiary.getId() + "/" + layerNames[2]);
-                    cases.add(selectCase(combination, model));
+                    Map<String, JsonObject> models = new LinkedHashMap<>();
+                    for (String state : states.keySet()) {
+                        String model = addModel(statePath(path, state) + "/" + combination, toolType.getItemModelParent(), withOverlay(overlays.get(state),
+                                layerTexture(toolType, state, 1, secondary.getId()),
+                                layerTexture(toolType, state, 0, primary.getId()),
+                                layerTexture(toolType, state, 2, tertiary.getId())));
+                        models.put(state, modelReference(model));
+                    }
+                    cases.add(selectCase(combination, toolType.getItemModelTemplate().build(models)));
                 }
             }
         }
-        addItemDefinition(tool, cases, baseModel);
+        addItemDefinition(path, cases, toolType.getItemModelTemplate().build(baseModels));
     }
 
     /***
-     * @return the texture of the tool's primary layer for a material (or "base"). Armor uses the frame's part icon.
+     * @return the textures with the overlay added on top, if there is one
      */
-    private static String primaryTexture(ToolType toolType, String material) {
-        if (toolType.isArmor()) {
+    private static String[] withOverlay(String overlay, String... textures) {
+        if (overlay == null) {
+            return textures;
+        }
+        String[] withOverlay = Arrays.copyOf(textures, textures.length + 1);
+        withOverlay[textures.length] = overlay;
+        return withOverlay;
+    }
+
+    /***
+     * @return the folder of a model state's textures and models: the model path for the default state, e.g. tool/bow,
+     * and the model path and state for the others, e.g. tool/bow.pulling_0. Tool type IDs can't have dots, so these
+     * can't be another tool type's folder.
+     */
+    private static String statePath(String modelPath, String state) {
+        return state.equals(DEFAULT_STATE) ? modelPath : modelPath + "." + state;
+    }
+
+    /***
+     * @return the layer at index 0-2 of a model state
+     */
+    private static BufferedImage layerImage(ToolType toolType, String state, int index) {
+        ToolType.Layers layers = state.equals(DEFAULT_STATE) ? toolType.getLayers() : toolType.getModelStates().get(state);
+        return switch (index) {
+            case 0 -> layers.primary();
+            case 1 -> layers.secondary();
+            default -> layers.tertiary();
+        };
+    }
+
+    /***
+     * @return true if the state has its own textures for the layer, rather than the part's icon or the default state's layer
+     */
+    private static boolean ownsLayer(ToolType toolType, String state, int index) {
+        if (index == 0 && toolType.isPrimaryLayerFromPartIcon()) {
+            return false;
+        }
+        return state.equals(DEFAULT_STATE) || layerImage(toolType, state, index) != layerImage(toolType, DEFAULT_STATE, index);
+    }
+
+    /***
+     * @return the texture of a layer of the tool for a material (or "base"): the part's icon for a primary layer that's
+     * the part's icon, the default state's texture if the state reuses its layer, otherwise the state's own texture
+     */
+    private static String layerTexture(ToolType toolType, String state, int index, String material) {
+        if (index == 0 && toolType.isPrimaryLayerFromPartIcon()) {
             return "part/" + material + "/" + toolType.getPrimaryPart().getId();
         }
-        return getItemFolder(toolType) + "/" + toolType.getId() + "/" + material + "/" + getLayerNames(toolType)[0];
+        String owner = ownsLayer(toolType, state, index) ? state : DEFAULT_STATE;
+        return statePath(toolType.getModelPath(), owner) + "/" + material + "/" + getLayerNames(toolType)[index];
     }
 
     /***
-     * Generates the worn armor textures and one equipment asset per frame/core/binding combination.
-     * An equipment asset is shared by the helmet, chestplate, leggings and boots made of the same materials.
+     * Generates the worn textures of an equipment model and one equipment asset per combination of the materials that
+     * can make the parts of the tool types using it. An asset is shared by every one of those tool types made of the
+     * same materials, like a helmet and a chestplate.
      */
-    private void generateEquipment(List<ToolMaterial> materials) throws IOException {
-        // The materials that can make the frame, core or binding of any armor
-        List<ToolMaterial> frames = materialsForArmorPart(materials, ToolType::getPrimaryPart);
-        List<ToolMaterial> cores = materialsForArmorPart(materials, ToolType::getSecondaryPart);
-        List<ToolMaterial> bindings = materialsForArmorPart(materials, ToolType::getTertiaryPart);
-
-        // Every worn layer is recolored with one brightness range across all six textures, so each layer stays as light
-        // or dark compared to the others as it's drawn, and a shade gets the same color on the leggings as on the rest of the armor
-        ToolType.Layers humanoid = EQUIPMENT_LAYERS.get("humanoid");
-        ToolType.Layers leggings = EQUIPMENT_LAYERS.get("humanoid_leggings");
-        float[] range = TextureRecolorer.luminanceRange(humanoid.primary(), humanoid.secondary(), humanoid.tertiary(),
-                leggings.primary(), leggings.secondary(), leggings.tertiary());
-
-        for (String layerType : EQUIPMENT_LAYER_TYPES) {
-            ToolType.Layers layers = EQUIPMENT_LAYERS.get(layerType);
-            addEquipmentTexture(layerType, "base/frame", layers.primary());
-            addEquipmentTexture(layerType, "base/core", layers.secondary());
-            addEquipmentTexture(layerType, "base/binding", layers.tertiary());
-            for (ToolMaterial material : frames) {
-                // Worn frames only use the dark to medium colors
-                addEquipmentTexture(layerType, material.getId() + "/frame",
-                        TextureRecolorer.recolor(layers.primary(), material.getColors(), range[0], range[1], TextureRecolorer.ColorRange.DARK_TO_MEDIUM));
-            }
-            for (ToolMaterial material : cores) {
-                addEquipmentTexture(layerType, material.getId() + "/core",
-                        TextureRecolorer.recolor(layers.secondary(), material.getColors(), range[0], range[1], TextureRecolorer.ColorRange.FULL));
-            }
-            for (ToolMaterial material : bindings) {
-                addEquipmentTexture(layerType, material.getId() + "/binding",
-                        TextureRecolorer.recolor(layers.tertiary(), material.getColors(), range[0], range[1], TextureRecolorer.ColorRange.FULL));
-            }
+    private void generateEquipment(EquipmentModel model, List<ToolType> toolTypes, List<ToolMaterial> materials) throws IOException {
+        List<List<ToolMaterial>> slotMaterials = new ArrayList<>();
+        for (PartSlot slot : PartSlot.values()) {
+            List<PartType> slotParts = toolTypes.stream().map(toolType -> toolType.getParts().get(slot.ordinal())).distinct().toList();
+            slotMaterials.add(materials.stream().filter(material -> slotParts.stream().anyMatch(material.getValidParts()::contains)).toList());
         }
 
-        addEquipmentAsset("armor/base", "base", "base", "base");
-        for (ToolMaterial frame : frames) {
-            for (ToolMaterial core : cores) {
-                for (ToolMaterial binding : bindings) {
-                    addEquipmentAsset("armor/" + getModelData(frame, core, binding), frame.getId(), core.getId(), binding.getId());
+        // Every worn layer is recolored with one brightness range across all of the textures, so each layer stays as light
+        // or dark compared to the others as it's drawn, and a shade gets the same color on every layer type
+        List<BufferedImage> allLayers = new ArrayList<>();
+        model.getLayers().values().forEach(layers -> allLayers.addAll(List.of(layers.primary(), layers.secondary(), layers.tertiary())));
+        float[] range = TextureRecolorer.luminanceRange(allLayers.toArray(BufferedImage[]::new));
+
+        for (Map.Entry<String, ToolType.Layers> layerType : model.getLayers().entrySet()) {
+            ToolType.Layers layers = layerType.getValue();
+            BufferedImage[] images = {layers.primary(), layers.secondary(), layers.tertiary()};
+            for (PartSlot slot : PartSlot.values()) {
+                BufferedImage image = images[slot.ordinal()];
+                addEquipmentTexture(layerType.getKey(), model.getId() + "/base/" + slotName(slot), image);
+                for (ToolMaterial material : slotMaterials.get(slot.ordinal())) {
+                    addEquipmentTexture(layerType.getKey(), model.getId() + "/" + material.getId() + "/" + slotName(slot),
+                            TextureRecolorer.recolor(image, material.getColors(), range[0], range[1], model.getColorRange(slot)));
                 }
             }
         }
+
+        addEquipmentAsset(model, "base", "base", "base", "base");
+        for (ToolMaterial primary : slotMaterials.get(0)) {
+            for (ToolMaterial secondary : slotMaterials.get(1)) {
+                for (ToolMaterial tertiary : slotMaterials.get(2)) {
+                    addEquipmentAsset(model, getModelData(primary, secondary, tertiary), primary.getId(), secondary.getId(), tertiary.getId());
+                }
+            }
+        }
+    }
+
+    private static String slotName(PartSlot slot) {
+        return slot.name().toLowerCase(Locale.ROOT);
     }
 
     private void addEquipmentTexture(String layerType, String path, BufferedImage image) throws IOException {
@@ -262,42 +327,23 @@ public class ResourcePackGenerator {
     }
 
     /***
-     * Adds an equipment asset that draws the core, then the frame on top of it, then the binding on top of the frame.
+     * Adds an equipment asset that draws the layers of each layer type in the equipment model's draw order.
      */
-    private void addEquipmentAsset(String path, String frame, String core, String binding) {
+    private void addEquipmentAsset(EquipmentModel model, String path, String primary, String secondary, String tertiary) {
+        String[] materials = {primary, secondary, tertiary};
         JsonObject layerTypes = new JsonObject();
-        for (String layerType : EQUIPMENT_LAYER_TYPES) {
+        for (String layerType : model.getLayers().keySet()) {
             JsonArray layers = new JsonArray();
-            for (String texture : new String[]{core + "/core", frame + "/frame", binding + "/binding"}) {
+            for (PartSlot slot : model.getDrawOrder()) {
                 JsonObject layer = new JsonObject();
-                layer.addProperty("texture", NAMESPACE + ":" + texture);
+                layer.addProperty("texture", NAMESPACE + ":" + model.getId() + "/" + materials[slot.ordinal()] + "/" + slotName(slot));
                 layers.add(layer);
             }
             layerTypes.add(layerType, layers);
         }
         JsonObject asset = new JsonObject();
         asset.add("layers", layerTypes);
-        files.put("equipment/" + path + ".json", GSON.toJson(asset).getBytes(StandardCharsets.UTF_8));
-    }
-
-    /***
-     * @return true if the part is the frame of a piece of armor
-     */
-    private static boolean isArmorFrame(PartType partType) {
-        for (ToolType toolType : ToolType.values()) {
-            if (toolType.isArmor() && toolType.getPrimaryPart() == partType) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /***
-     * @return the materials that can make the given part (e.g. the frame) of at least one armor type
-     */
-    private static List<ToolMaterial> materialsForArmorPart(List<ToolMaterial> materials, Function<ToolType, PartType> part) {
-        List<PartType> armorParts = ToolType.values().stream().filter(ToolType::isArmor).map(part).distinct().toList();
-        return materials.stream().filter(material -> armorParts.stream().anyMatch(material.getValidParts()::contains)).toList();
+        files.put("equipment/" + model.getId() + "/" + path + ".json", GSON.toJson(asset).getBytes(StandardCharsets.UTF_8));
     }
 
     private static List<ToolMaterial> materialsFor(List<ToolMaterial> materials, PartType partType) {
@@ -329,23 +375,23 @@ public class ResourcePackGenerator {
     /***
      * Adds an item model definition that picks a model by the item's first custom_model_data string.
      */
-    private void addItemDefinition(String path, JsonArray cases, String fallbackModel) {
+    private void addItemDefinition(String path, JsonArray cases, JsonObject fallback) {
         JsonObject select = new JsonObject();
         select.addProperty("type", "minecraft:select");
         select.addProperty("property", "minecraft:custom_model_data");
         select.addProperty("index", 0);
         select.add("cases", cases);
-        select.add("fallback", modelReference(fallbackModel));
+        select.add("fallback", fallback);
 
         JsonObject definition = new JsonObject();
         definition.add("model", select);
         files.put("items/" + path + ".json", GSON.toJson(definition).getBytes(StandardCharsets.UTF_8));
     }
 
-    private static JsonObject selectCase(String when, String model) {
+    private static JsonObject selectCase(String when, JsonObject model) {
         JsonObject selectCase = new JsonObject();
         selectCase.addProperty("when", when);
-        selectCase.add("model", modelReference(model));
+        selectCase.add("model", model);
         return selectCase;
     }
 
@@ -358,13 +404,14 @@ public class ResourcePackGenerator {
 
     /***
      * Writes the generated files that changed and deletes generated files from earlier runs that aren't generated any more.
+     * @param generatedFolders the folders whose files that aren't generated any more get deleted
      * @param force write every file, even the ones that haven't changed
      * @return the number of files written or deleted
      */
-    private int write(Path assetsFolder, boolean force) throws IOException {
+    private int write(Path assetsFolder, Collection<String> generatedFolders, boolean force) throws IOException {
         int changed = 0;
 
-        for (String folder : GENERATED_FOLDERS) {
+        for (String folder : generatedFolders) {
             Path generatedFolder = assetsFolder.resolve(folder);
             if (!Files.isDirectory(generatedFolder)) {
                 continue;
@@ -405,32 +452,6 @@ public class ResourcePackGenerator {
     }
 
     /***
-     * Loads the worn armor layers. Worn armor is only generated if every layer type has all three layers.
-     */
-    private static Map<String, ToolType.Layers> loadEquipmentLayers() {
-        Map<String, ToolType.Layers> layers = new HashMap<>();
-        for (String layerType : EQUIPMENT_LAYER_TYPES) {
-            String folder = "textures/equipment/" + layerType + "/";
-            BufferedImage frame = readImage(folder + "frame.png");
-            BufferedImage core = readImage(folder + "core.png");
-            BufferedImage binding = readImage(folder + "binding.png");
-            if (frame != null && core != null && binding != null) {
-                layers.put(layerType, new ToolType.Layers(frame, core, binding));
-            }
-        }
-        return layers;
-    }
-
-    private static BufferedImage readImage(String resourcePath) {
-        try (InputStream in = plugin.getResource(resourcePath)) {
-            return in == null ? null : ImageIO.read(in);
-        } catch (IOException e) {
-            plugin.getLogger().log(Level.WARNING, "Could not read the texture " + resourcePath, e);
-            return null;
-        }
-    }
-
-    /***
      * @return true if the part type has a texture to generate its part icons from
      */
     public static boolean hasTexture(PartType partType) {
@@ -445,24 +466,24 @@ public class ResourcePackGenerator {
     }
 
     /***
-     * @return true if the worn armor textures exist for every equipment layer type
+     * @return true if the tool type has an equipment model with textures to generate its worn look from
      */
-    public static boolean hasEquipmentTextures() {
-        return EQUIPMENT_LAYERS.keySet().containsAll(EQUIPMENT_LAYER_TYPES);
+    public static boolean hasEquipmentTextures(ToolType toolType) {
+        return toolType.getEquipmentModel() != null && !toolType.getEquipmentModel().getLayers().isEmpty();
     }
 
     /***
-     * @return the folder a tool type's item textures and models are in: armor for armor, tool for everything else
-     */
-    private static String getItemFolder(ToolType toolType) {
-        return toolType.isArmor() ? "armor" : "tool";
-    }
-
-    /***
-     * @return the names of the tool type's primary, secondary and tertiary layers
+     * @return the file names of the tool type's primary, secondary and tertiary layers: its part names in lowercase
+     * (e.g. head, handle and binding), or primary, secondary and tertiary if they don't make three different file names
      */
     private static String[] getLayerNames(ToolType toolType) {
-        return toolType.isArmor() ? new String[]{"frame", "core", "binding"} : new String[]{"head", "handle", "binding"};
+        String[] names = toolType.getPartNames().stream()
+                .map(name -> name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]+", "_"))
+                .toArray(String[]::new);
+        if (Arrays.stream(names).distinct().count() != 3 || Arrays.asList(names).contains("base") || Arrays.stream(names).anyMatch(String::isEmpty)) {
+            return new String[]{"primary", "secondary", "tertiary"};
+        }
+        return names;
     }
 
     private static boolean hasValidId(ToolMaterial material) {
@@ -499,7 +520,7 @@ public class ResourcePackGenerator {
     }
 
     /***
-     * Points the tool item at its generated model, and armor at its generated worn textures.
+     * Points the tool item at its generated model, and worn tools at their generated equipment asset.
      * Does nothing if the resource pack isn't generated or the textures don't exist.
      */
     public static void applyToolModel(ItemStack item, ToolType toolType, ToolMaterial primary, ToolMaterial secondary, ToolMaterial tertiary) {
@@ -507,25 +528,27 @@ public class ResourcePackGenerator {
             return;
         }
         if (hasTextures(toolType)) {
-            item.setData(DataComponentTypes.ITEM_MODEL, Key.key(NAMESPACE, getItemFolder(toolType) + "/" + toolType.getId()));
+            item.setData(DataComponentTypes.ITEM_MODEL, Key.key(NAMESPACE, toolType.getModelPath()));
             item.setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData().addString(getModelData(primary, secondary, tertiary)).build());
         }
-        if (toolType.isArmor() && hasEquipmentTextures()) {
+        if (hasEquipmentTextures(toolType)) {
             // Equipment assets can't fall back like item models, so use the uncolored asset if this combination wasn't generated
             boolean generated = hasGeneratedTexture(primary, toolType.getPrimaryPart())
                     && hasGeneratedTexture(secondary, toolType.getSecondaryPart())
                     && hasGeneratedTexture(tertiary, toolType.getTertiaryPart());
-            Key asset = Key.key(NAMESPACE, generated ? "armor/" + getModelData(primary, secondary, tertiary) : "armor/base");
+            String model = toolType.getEquipmentModel().getId();
+            Key asset = Key.key(NAMESPACE, model + "/" + (generated ? getModelData(primary, secondary, tertiary) : "base"));
             item.setData(DataComponentTypes.EQUIPPABLE, withAsset(item.getData(DataComponentTypes.EQUIPPABLE), toolType, asset));
         }
     }
 
     /***
-     * @return a copy of the base armor's equippable component that uses the given equipment asset
+     * @return a copy of the base item's equippable component that uses the given equipment asset, or a new one for the
+     * tool type's attribute slot if the base item can't be worn
      */
     private static Equippable withAsset(Equippable base, ToolType toolType, Key asset) {
         if (base == null) {
-            return Equippable.equippable(toolType.getArmorSlot()).assetId(asset).build();
+            return Equippable.equippable(toolType.getAttributeSlot().getExample()).assetId(asset).build();
         }
         // Keeps everything else from the base item, e.g. its sounds and camera overlay
         return base.toBuilder().assetId(asset).build();

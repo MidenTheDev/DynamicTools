@@ -20,6 +20,7 @@ import us.to.midensthings.dynamicTools.modifiers.Modifier;
 import us.to.midensthings.dynamicTools.parts.Part;
 import us.to.midensthings.dynamicTools.parts.PartType;
 import us.to.midensthings.dynamicTools.tools.CustomAttribute;
+import us.to.midensthings.dynamicTools.tools.Stat;
 import us.to.midensthings.dynamicTools.tools.Tool;
 import us.to.midensthings.dynamicTools.tools.ToolItems;
 import us.to.midensthings.dynamicTools.tools.ToolMaterial;
@@ -30,6 +31,7 @@ import us.to.midensthings.dynamicTools.util.RomanNumerals;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -55,9 +57,8 @@ public class ToolInspector implements DynamicToolsGui {
 
     private final int inputSlot = 10;
     private final int pointerSlot = 11;
-    // Head/frame, handle/core and binding
     // The parts in a column like the Part Assembler, by primary, secondary and tertiary part:
-    // head or frame at the top, handle or core at the bottom, binding in the middle
+    // head at the top, handle at the bottom, binding in the middle
     private final int[] partSlots = {4, 22, 13};
     // Where a part put in the inspector is shown
     private final int partInfoSlot = 13;
@@ -71,9 +72,10 @@ public class ToolInspector implements DynamicToolsGui {
 
     /***
      * A stat worked out from the parts: type modifier X (head + 1/2 handle + 1/2 binding) X mean multiplier.
+     * @param durability true for the tool type's durability stat, which is rounded down
      */
     private record StatFormula(String name, ToDoubleFunction<ToolMaterial> value, ToDoubleFunction<ToolMaterial> multiplier,
-                               double typeModifier, double finalValue) {}
+                               double typeModifier, double finalValue, boolean durability) {}
 
     public ToolInspector(Player player) {
         p = player;
@@ -152,22 +154,15 @@ public class ToolInspector implements DynamicToolsGui {
     }
 
     /***
-     * A material stat without a tool: its name and how to read a material's value and multiplier for it.
+     * @return the stats of the tool types a part is used in, or the built-in stats if it isn't used in any
      */
-    private record MaterialStat(String name, ToDoubleFunction<ToolMaterial> value, ToDoubleFunction<ToolMaterial> multiplier) {}
-
-    private static List<MaterialStat> materialStats(boolean armor) {
-        if (armor) {
-            return List.of(
-                    new MaterialStat("Armor", ToolMaterial::getArmor, ToolMaterial::getArmorMultiplier),
-                    new MaterialStat("Armor Toughness", ToolMaterial::getArmorToughness, ToolMaterial::getArmorToughnessMultiplier),
-                    new MaterialStat("Durability", ToolMaterial::getArmorDurability, ToolMaterial::getDurabilityMultiplier));
+    private static List<Stat> materialStats(Collection<ToolType> usedIn) {
+        if (usedIn.isEmpty()) {
+            return Stat.BUILT_IN;
         }
-        return List.of(
-                new MaterialStat("Attack Damage", ToolMaterial::getAttackDamage, ToolMaterial::getAttackDamageMultiplier),
-                new MaterialStat("Attack Speed", ToolMaterial::getAttackSpeed, ToolMaterial::getAttackSpeedMultiplier),
-                new MaterialStat("Durability", ToolMaterial::getDurability, ToolMaterial::getDurabilityMultiplier),
-                new MaterialStat("Mining Speed", ToolMaterial::getDigSpeed, ToolMaterial::getDigSpeedMultiplier));
+        Set<Stat> stats = new LinkedHashSet<>();
+        usedIn.forEach(type -> stats.addAll(type.getStats()));
+        return stats.stream().sorted(Comparator.comparingInt(Stat.values()::indexOf)).toList();
     }
 
     /***
@@ -178,7 +173,6 @@ public class ToolInspector implements DynamicToolsGui {
         PartType partType = part.getPartType();
         ToolMaterial material = part.getToolMaterial();
         List<ToolType> usedIn = ToolType.values().stream().filter(type -> type.getParts().contains(partType)).toList();
-        boolean armor = usedIn.stream().anyMatch(ToolType::isArmor);
 
         // What the part is used for
         List<Component> partLore = new ArrayList<>();
@@ -199,14 +193,14 @@ public class ToolInspector implements DynamicToolsGui {
 
         // The material's stats
         List<Component> statsLore = new ArrayList<>();
-        for (MaterialStat stat : materialStats(armor)) {
-            statsLore.add(text(stat.name() + ": ", NamedTextColor.GRAY)
-                    .append(text(format(stat.value().applyAsDouble(material)), NamedTextColor.WHITE))
-                    .append(text("  (x" + format(stat.multiplier().applyAsDouble(material)) + " multiplier)", NamedTextColor.DARK_GRAY)));
+        for (Stat stat : materialStats(usedIn)) {
+            statsLore.add(text(stat.getDisplayName() + ": ", NamedTextColor.GRAY)
+                    .append(text(format(material.getStat(stat)), NamedTextColor.WHITE))
+                    .append(text("  (x" + format(material.getStatMultiplier(stat)) + " multiplier)", NamedTextColor.DARK_GRAY)));
         }
         statsLore.addAll(materialAttributeLines(material, usedIn));
         statsLore.add(Component.empty());
-        statsLore.add(text("Tools get: head + half the handle + half the binding,", NamedTextColor.DARK_GRAY));
+        statsLore.add(text("Tools get: the first part + half of each of the other two,", NamedTextColor.DARK_GRAY));
         statsLore.add(text("times the average multiplier of the three parts.", NamedTextColor.DARK_GRAY));
         inv.setItem(statsSlot, infoItem(new ItemStack(statsMaterial), mm(material.getDisplayName()).append(text(" Stats", NamedTextColor.WHITE)), statsLore));
 
@@ -237,27 +231,16 @@ public class ToolInspector implements DynamicToolsGui {
     }
 
     /***
-     * @return the tool's stats, with the same formulas Tool uses
+     * @return the tool's stats, with the same formula Tool uses
      */
     private static List<StatFormula> getFormulas(Tool tool) {
         ToolType toolType = tool.getToolType();
         ToolStats stats = tool.getStats();
         List<StatFormula> formulas = new ArrayList<>();
-        if (toolType.isArmor()) {
-            formulas.add(new StatFormula("Armor", ToolMaterial::getArmor, ToolMaterial::getArmorMultiplier, toolType.getArmorMod(), stats.getArmor()));
-            formulas.add(new StatFormula("Armor Toughness", ToolMaterial::getArmorToughness, ToolMaterial::getArmorToughnessMultiplier, 1, stats.getArmorToughness()));
-            formulas.add(new StatFormula("Durability", ToolMaterial::getArmorDurability, ToolMaterial::getDurabilityMultiplier,
-                    toolType.getArmorDurabilityMod(), Math.floor(stats.getDurability())));
-        } else {
-            formulas.add(new StatFormula("Attack Damage", ToolMaterial::getAttackDamage, ToolMaterial::getAttackDamageMultiplier,
-                    toolType.getAttackDamageMod(), stats.getAttackDamage()));
-            formulas.add(new StatFormula("Attack Speed", ToolMaterial::getAttackSpeed, ToolMaterial::getAttackSpeedMultiplier,
-                    toolType.getAttackSpeedMod(), stats.getAttackSpeed()));
-            formulas.add(new StatFormula("Durability", ToolMaterial::getDurability, ToolMaterial::getDurabilityMultiplier, 1,
-                    Math.floor(stats.getDurability())));
-            if (toolType.isMiningTool()) {
-                formulas.add(new StatFormula("Mining Speed", ToolMaterial::getDigSpeed, ToolMaterial::getDigSpeedMultiplier, 1, stats.getDigSpeed()));
-            }
+        for (Stat stat : toolType.getStats()) {
+            boolean durability = stat == toolType.getDurabilityStat();
+            formulas.add(new StatFormula(stat.getDisplayName(), material -> material.getStat(stat), material -> material.getStatMultiplier(stat),
+                    toolType.getStatMultiplier(stat), durability ? Math.floor(stats.get(stat)) : stats.get(stat), durability));
         }
         return formulas;
     }
@@ -324,7 +307,7 @@ public class ToolInspector implements DynamicToolsGui {
                 lore.add(text("  x" + format(formula.typeModifier()) + " for a " + tool.getToolType().getDisplayName(), NamedTextColor.GRAY));
             }
             lore.add(text("  x" + format(meanMultiplier) + " average multiplier", NamedTextColor.GRAY));
-            double fromModifiers = formula.finalValue() - (formula.name().equals("Durability") ? Math.floor(base) : base);
+            double fromModifiers = formula.finalValue() - (formula.durability() ? Math.floor(base) : base);
             if (Math.abs(fromModifiers) >= 0.005) {
                 lore.add(text("  " + (fromModifiers > 0 ? "+" : "") + format(fromModifiers) + " from modifiers", NamedTextColor.GRAY));
             }
@@ -465,13 +448,10 @@ public class ToolInspector implements DynamicToolsGui {
     }
 
     /***
-     * @return the name of the part at index 0-2: Head, Handle and Binding, or Frame, Core and Binding for armor
+     * @return the name of the part at index 0-2 on the tool type, e.g. Head, Handle and Binding
      */
     private static String partRole(ToolType toolType, int index) {
-        if (toolType.isArmor()) {
-            return new String[]{"Frame", "Core", "Binding"}[index];
-        }
-        return new String[]{"Head", "Handle", "Binding"}[index];
+        return toolType.getPartName(index);
     }
 
     private static Component modifierName(Modifier modifier, int level) {

@@ -106,7 +106,6 @@ public class Tool {
         // Construct item
         // The vanilla item of the mining level's tier, which sets how it mines, its sounds and its enchantability.
         // 1 or lower (including a material with no miningLevel set) is wood, 4 and up is diamond.
-        // Armor uses the vanilla armor of the frame's tier.
         this.item = ItemStack.of(toolType.getBaseItem(miningLevel));
         item.editPersistentDataContainer(pdc -> {
             pdc.set(NamespacedKeys.toolType, PersistentDataType.STRING, toolType.name());
@@ -120,58 +119,18 @@ public class Tool {
             }
         });
 
-        // Set data components of the item:
-
         /*
-        Damage formula
-        Tool Type Modifier X (Head Material DMG + 1/2 handle material DMG + 1/2 binding material DMG) X (Mean dmg multiplier across all parts) rounded down.
+        Stat formula, the same for every stat
+        Tool Type Multiplier X (Head Material Stat + 1/2 handle material Stat + 1/2 binding material Stat) X (Mean stat multiplier across all parts)
+        Durability is rounded down once modifiers have been applied.
          */
-
-        double damageStat = toolType.getAttackDamageMod() * ((primaryMaterial.getAttackDamage() + (0.5 * secondaryMaterial.getAttackDamage()) + (0.5 * tertiaryMaterial.getAttackDamage())) *
-                ((primaryMaterial.getAttackDamageMultiplier() + secondaryMaterial.getAttackDamageMultiplier() + tertiaryMaterial.getAttackDamageMultiplier()) / 3));
-
-        /*
-        Speed formula
-        Tool Type Modifier X (Head Material Speed + 1/2 handle material Speed + 1/2 binding material Speed) X (Mean dmg multiplier across all parts) rounded down.
-         */
-        double speedStat = toolType.getAttackSpeedMod() * ((primaryMaterial.getAttackSpeed() + (0.5 * secondaryMaterial.getAttackSpeed()) + (0.5 * tertiaryMaterial.getAttackSpeed())) *
-                ((primaryMaterial.getAttackSpeedMultiplier() + secondaryMaterial.getAttackSpeedMultiplier() + tertiaryMaterial.getAttackSpeedMultiplier()) / 3));
-
-
-        /*
-        Durability formula
-        (Head Material Durability + 1/2 handle material Durability + 1/2 binding material Durability) / 2 X (Mean durability multiplier across all parts) rounded down.
-         */
-        double durabilityStat = (primaryMaterial.getDurability() + (0.5 * secondaryMaterial.getDurability()) + (0.5 * tertiaryMaterial.getDurability())) *
-                ((primaryMaterial.getDurabilityMultiplier() + secondaryMaterial.getDurabilityMultiplier() + tertiaryMaterial.getDurabilityMultiplier()) / 3);
-
-        /*
-        Dig speed formula
-        (Head Material Dig Speed + 1/2 handle material Dig Speed + 1/2 binding material Dig Speed) / 2 X (Mean dig speed multiplier across all parts).
-         */
-        double digSpeedStat = (primaryMaterial.getDigSpeed() + (0.5 * secondaryMaterial.getDigSpeed()) + (0.5 * tertiaryMaterial.getDigSpeed())) *
-                ((primaryMaterial.getDigSpeedMultiplier() + secondaryMaterial.getDigSpeedMultiplier() + tertiaryMaterial.getDigSpeedMultiplier()) / 3);
-
-        /*
-        Armor formulas, same weighting as the tool stats
-        Armor: Armor Type Modifier X (Frame Armor + 1/2 core Armor + 1/2 binding Armor) X (Mean armor multiplier across all parts)
-        Toughness: (Frame Toughness + 1/2 core Toughness + 1/2 binding Toughness) X (Mean toughness multiplier across all parts)
-        Durability: Armor Type Durability Modifier X (Frame + 1/2 core + 1/2 binding armor durability) X (Mean durability multiplier across all parts)
-         */
-        double armorStat = toolType.getArmorMod() * ((primaryMaterial.getArmor() + (0.5 * secondaryMaterial.getArmor()) + (0.5 * tertiaryMaterial.getArmor())) *
-                ((primaryMaterial.getArmorMultiplier() + secondaryMaterial.getArmorMultiplier() + tertiaryMaterial.getArmorMultiplier()) / 3));
-        double armorToughnessStat = (primaryMaterial.getArmorToughness() + (0.5 * secondaryMaterial.getArmorToughness()) + (0.5 * tertiaryMaterial.getArmorToughness())) *
-                ((primaryMaterial.getArmorToughnessMultiplier() + secondaryMaterial.getArmorToughnessMultiplier() + tertiaryMaterial.getArmorToughnessMultiplier()) / 3);
-        double armorDurabilityStat = toolType.getArmorDurabilityMod() * ((primaryMaterial.getArmorDurability() + (0.5 * secondaryMaterial.getArmorDurability()) + (0.5 * tertiaryMaterial.getArmorDurability())) *
-                ((primaryMaterial.getDurabilityMultiplier() + secondaryMaterial.getDurabilityMultiplier() + tertiaryMaterial.getDurabilityMultiplier()) / 3));
+        ToolStats stats = new ToolStats(toolType);
+        for (Stat stat : toolType.getStats()) {
+            stats.init(stat, calculate(toolType, stat, primaryMaterial, secondaryMaterial, tertiaryMaterial));
+        }
 
         // Apply modifiers to the stats from the materials
         plugin.getModifierManager().setBonusModifiers(item, this.bonusModifiers);
-        ToolStats stats = new ToolStats(damageStat, speedStat, toolType.isArmor() ? armorDurabilityStat : durabilityStat, digSpeedStat);
-        if (toolType.isArmor()) {
-            stats.setArmor(armorStat);
-            stats.setArmorToughness(armorToughnessStat);
-        }
         // Custom attributes are weighted like attack damage (see CustomAttribute.calculate), before modifiers so they can change them
         for (CustomAttribute attribute : plugin.getCustomAttributes().values()) {
             // Only the tool types listed in the attribute's valid-tool-types get it
@@ -191,32 +150,31 @@ public class Tool {
         plugin.getModifierManager().setModifiers(item, modifiers);
         this.stats = stats;
 
-        // Store the custom attributes for other plugins to read
-        item.editPersistentDataContainer(pdc -> stats.getCustomAttributes().forEach((id, value) -> {
-            CustomAttribute attribute = plugin.getCustomAttributes().get(id);
-            // Also checked here in case a modifier set an attribute this tool type doesn't get
-            if (attribute != null && attribute.appliesTo(toolType)) {
-                pdc.set(attribute.key(), PersistentDataType.DOUBLE, value);
+        // Store the custom attributes and stored stats for other plugins and addons to read
+        item.editPersistentDataContainer(pdc -> {
+            stats.getCustomAttributes().forEach((id, value) -> {
+                CustomAttribute attribute = plugin.getCustomAttributes().get(id);
+                // Also checked here in case a modifier set an attribute this tool type doesn't get
+                if (attribute != null && attribute.appliesTo(toolType)) {
+                    pdc.set(attribute.key(), PersistentDataType.DOUBLE, value);
+                }
+            });
+            for (Stat stat : toolType.getStats()) {
+                if (stat.getStorageKey() != null) {
+                    pdc.set(stat.getStorageKey(), PersistentDataType.DOUBLE, stats.get(stat));
+                }
             }
-        }));
+        });
 
+        // Attributes from the stats that are vanilla attributes, then the extra attributes from modifiers
         EquipmentSlotGroup attributeSlot = toolType.getAttributeSlot();
         ItemAttributeModifiers.Builder mods = ItemAttributeModifiers.itemAttributes();
-        if (toolType.isArmor()) {
-            // Same keys vanilla armor uses, e.g. minecraft:armor.helmet
-            NamespacedKey armorKey = NamespacedKey.minecraft("armor." + getArmorKeyName(toolType));
-            mods.addModifier(Attribute.ARMOR, new AttributeModifier(armorKey, stats.getArmor(), AttributeModifier.Operation.ADD_NUMBER, attributeSlot));
-            if (stats.getArmorToughness() > 0) {
-                mods.addModifier(Attribute.ARMOR_TOUGHNESS, new AttributeModifier(armorKey, stats.getArmorToughness(),
-                        AttributeModifier.Operation.ADD_NUMBER, attributeSlot));
+        for (Stat stat : toolType.getStats()) {
+            if (stat.getAttribute() == null || isHidden(stat, stats)) {
+                continue;
             }
-        } else {
-            mods.addModifier(Attribute.ATTACK_DAMAGE,
-                            new AttributeModifier(NamespacedKey.minecraft("base_attack_damage"), stats.getAttackDamage() - 1.0,
-                                    AttributeModifier.Operation.ADD_NUMBER, attributeSlot))
-                    .addModifier(Attribute.ATTACK_SPEED,
-                            new AttributeModifier(NamespacedKey.minecraft("base_attack_speed"), stats.getAttackSpeed() - 4.0,
-                                    AttributeModifier.Operation.ADD_NUMBER, attributeSlot));
+            mods.addModifier(stat.getAttribute(), new AttributeModifier(stat.getAttributeKey(toolType),
+                    stats.get(stat) - stat.getAttributeBase(), AttributeModifier.Operation.ADD_NUMBER, attributeSlot));
         }
         List<ToolStats.ExtraAttribute> extraAttributes = stats.getExtraAttributes();
         for (int i = 0; i < extraAttributes.size(); i++) {
@@ -227,17 +185,17 @@ public class Tool {
         item.setData(DataComponentTypes.ATTRIBUTE_MODIFIERS, mods.build());
 
         item.setData(DataComponentTypes.MAX_DAMAGE, Math.max(1, (int) Math.floor(stats.getDurability())));
-        digSpeedStat = stats.getDigSpeed();
 
         // Dig speed lives on the tool component's rules, so rebuild the base item's rules with the new speed.
         // Rules without a speed (the incorrect_for_X_tool drop deny list) keep the mining level of the base item.
-        if (toolType.isMiningTool()) {
+        if (toolType.hasStat(Stat.MINING_SPEED)) {
             io.papermc.paper.datacomponent.item.Tool baseTool = item.getData(DataComponentTypes.TOOL);
             if (baseTool != null) {
+                float digSpeed = (float) stats.getDigSpeed();
                 List<io.papermc.paper.datacomponent.item.Tool.Rule> rules = new ArrayList<>();
                 for (io.papermc.paper.datacomponent.item.Tool.Rule rule : baseTool.rules()) {
                     rules.add(rule.speed() == null ? rule
-                            : io.papermc.paper.datacomponent.item.Tool.rule(rule.blocks(), (float) digSpeedStat, rule.correctForDrops()));
+                            : io.papermc.paper.datacomponent.item.Tool.rule(rule.blocks(), digSpeed, rule.correctForDrops()));
                 }
                 item.setData(DataComponentTypes.TOOL, io.papermc.paper.datacomponent.item.Tool.tool()
                         .defaultMiningSpeed(baseTool.defaultMiningSpeed())
@@ -253,27 +211,26 @@ public class Tool {
         meta.customName(generateDisplayNameComponent());
         item.setItemMeta(meta);
 
-        // Hide the vanilla attribute tooltip and redraw it in the lore so dig speed can sit in the same block.
+        // Hide the vanilla attribute tooltip and redraw it in the lore so the stats that aren't attributes can sit in the same block.
         // Modifiers go above the attributes, where vanilla shows enchantments.
         List<Component> lore = new ArrayList<>();
         modifiers.forEach((modifier, level) -> lore.add(modifierLine(modifier, level)));
         lore.add(Component.empty());
-        lore.add(Component.translatable(getSlotTranslationKey(toolType), NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
-        if (toolType.isArmor()) {
-            // Vanilla shows armor as blue "+3 Armor" lines rather than green base stats
-            lore.add(extraAttributeLine(new ToolStats.ExtraAttribute(Attribute.ARMOR, stats.getArmor(), AttributeModifier.Operation.ADD_NUMBER)));
-            if (stats.getArmorToughness() > 0) {
-                lore.add(extraAttributeLine(new ToolStats.ExtraAttribute(Attribute.ARMOR_TOUGHNESS, stats.getArmorToughness(), AttributeModifier.Operation.ADD_NUMBER)));
+        // e.g. "When in Main Hand:" or "When on Head:"
+        lore.add(Component.translatable("item.modifiers." + attributeSlot, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
+        for (Stat stat : toolType.getStats()) {
+            if (isHidden(stat, stats)) {
+                continue;
             }
-        } else {
-            lore.add(statLine(stats.getAttackDamage(), Component.translatable(Attribute.ATTACK_DAMAGE)));
-            lore.add(statLine(stats.getAttackSpeed(), Component.translatable(Attribute.ATTACK_SPEED)));
-        }
-        if (toolType.isMiningTool()) {
-            lore.add(statLine(digSpeedStat, Component.text("Mining Speed")));
+            switch (stat.getDisplay()) {
+                case BASE -> lore.add(statLine(stats.get(stat), stat.getLoreName()));
+                case BONUS -> lore.add(attributeLine(stats.get(stat), AttributeModifier.Operation.ADD_NUMBER, stat.getLoreName()));
+                case HIDDEN -> {
+                }
+            }
         }
         for (ToolStats.ExtraAttribute extra : extraAttributes) {
-            lore.add(extraAttributeLine(extra));
+            lore.add(attributeLine(extra.amount(), extra.operation(), Component.translatable(extra.attribute())));
         }
         stats.getCustomAttributes().forEach((id, value) -> {
             CustomAttribute attribute = plugin.getCustomAttributes().get(id);
@@ -292,30 +249,20 @@ public class Tool {
     }
 
     /***
-     * @return the name vanilla armor in the tool type's slot uses for its attribute modifier keys, e.g. helmet
+     * Works out a stat from the three materials:
+     * tool type multiplier X (primary + 1/2 secondary + 1/2 tertiary) X (mean multiplier of the three)
      */
-    private static String getArmorKeyName(ToolType toolType) {
-        return switch (toolType.getArmorSlot()) {
-            case HEAD -> "helmet";
-            case CHEST -> "chestplate";
-            case LEGS -> "leggings";
-            default -> "boots";
-        };
+    public static double calculate(ToolType toolType, Stat stat, ToolMaterial primary, ToolMaterial secondary, ToolMaterial tertiary) {
+        double weighted = primary.getStat(stat) + 0.5 * secondary.getStat(stat) + 0.5 * tertiary.getStat(stat);
+        double meanMultiplier = (primary.getStatMultiplier(stat) + secondary.getStatMultiplier(stat) + tertiary.getStatMultiplier(stat)) / 3;
+        return toolType.getStatMultiplier(stat) * weighted * meanMultiplier;
     }
 
     /***
-     * @return the translation key of vanilla's "When in Main Hand:" / "When on Head:" line for the tool type
+     * @return true if the stat is left out of the lore and attributes, because it's hideWhenZero and the tool's value is 0
      */
-    private static String getSlotTranslationKey(ToolType toolType) {
-        if (!toolType.isArmor()) {
-            return "item.modifiers.mainhand";
-        }
-        return switch (toolType.getArmorSlot()) {
-            case HEAD -> "item.modifiers.head";
-            case CHEST -> "item.modifiers.chest";
-            case LEGS -> "item.modifiers.legs";
-            default -> "item.modifiers.feet";
-        };
+    private static boolean isHidden(Stat stat, ToolStats stats) {
+        return stat.isHiddenWhenZero() && Math.abs(stats.get(stat)) < 1.0E-9;
     }
 
     /***
@@ -351,30 +298,32 @@ public class Tool {
     }
 
     /***
-     * Formats an extra attribute like a vanilla attribute modifier line, e.g. " +0.5 Entity Interaction Range" in blue.
+     * Formats an attribute like a vanilla attribute modifier line, e.g. " +0.5 Entity Interaction Range" in blue,
+     * or red for a negative amount.
      */
-    private static Component extraAttributeLine(ToolStats.ExtraAttribute extra) {
-        int operation = extra.operation().ordinal();
+    private static Component attributeLine(double amount, AttributeModifier.Operation operation, Component name) {
+        int op = operation.ordinal();
         // Vanilla shows the multiply operations as percentages
-        double amount = operation == 0 ? extra.amount() : extra.amount() * 100;
-        boolean positive = amount >= 0;
+        double shown = op == 0 ? amount : amount * 100;
+        boolean positive = shown >= 0;
         return Component.space()
-                .append(Component.translatable("attribute.modifier." + (positive ? "plus." : "take.") + operation,
-                        Component.text(STAT_FORMAT.format(Math.abs(amount))), Component.translatable(extra.attribute())))
+                .append(Component.translatable("attribute.modifier." + (positive ? "plus." : "take.") + op,
+                        Component.text(STAT_FORMAT.format(Math.abs(shown))), name))
                 .color(positive ? NamedTextColor.BLUE : NamedTextColor.RED)
                 .decoration(TextDecoration.ITALIC, false);
     }
 
     /***
      * Formats a custom attribute's display-name (MiniMessage) with %final_value% replaced by its value.
-     * Without its own color it matches the tool's other stats: dark green on tools and weapons, e.g. " 1.5 Example Speed",
-     * and blue on armor, like vanilla's armor lines.
+     * Without its own color it matches the tool's other stats: dark green if the tool type shows any stats as dark green
+     * base stats (tools and weapons), e.g. " 1.5 Example Speed", otherwise blue, like vanilla's armor lines.
      */
     private static Component customAttributeLine(CustomAttribute attribute, double value, ToolType toolType) {
         String line = attribute.displayName().replace("%final_value%", STAT_FORMAT.format(value));
+        boolean baseStats = toolType.getStats().stream().anyMatch(stat -> stat.getDisplay() == Stat.Display.BASE);
         return Component.space()
                 .append(MiniMessage.miniMessage().deserialize(line))
-                .colorIfAbsent(toolType.isArmor() ? NamedTextColor.BLUE : NamedTextColor.DARK_GREEN)
+                .colorIfAbsent(baseStats ? NamedTextColor.DARK_GREEN : NamedTextColor.BLUE)
                 .decoration(TextDecoration.ITALIC, false);
     }
 
@@ -391,8 +340,8 @@ public class Tool {
     /***
      * Constructs a tool from the given ToolType and Materials if the materials are valid.
      * @param toolType The type of tool being constructed
-     * @param primaryMaterial the head/blade/armor frame material
-     * @param secondaryMaterial the handle/armor core material
+     * @param primaryMaterial the head or blade material
+     * @param secondaryMaterial the handle material
      * @param tertiaryMaterial the binding material
      * @return a new Tool object, or null if the materials are invalid.
      */

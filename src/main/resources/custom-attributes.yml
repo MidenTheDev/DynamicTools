@@ -6,10 +6,10 @@
 #   namespace: the namespace of the key it's stored under. Defaults to dynamictools.
 #   display-on-tools: show the value in the tool's stats lore. Defaults to false.
 #   display-name: the lore line, MiniMessage formatting is supported. %final_value% is replaced by the value.
-#                 Without a color it matches the tool's other stats: dark green on tools and weapons, blue on armor.
+#                 Without a color it matches the tool's other stats: dark green on tools and weapons, blue on armor (DTArmorAddon).
 #   default-value: the value for materials that don't set one. Defaults to 0.
 #   default-multiplier: the multiplier for materials that don't set one. Defaults to 1.
-#   valid-tool-types: the tool types that get this attribute, e.g. PICKAXE, SWORD or CHESTPLATE. Other tools don't store
+#   valid-tool-types: the tool types that get this attribute, e.g. PICKAXE or SWORD, or an addon's like CHESTPLATE. Other tools don't store
 #                     or show it. Leave it out for every tool type.
 example:
   namespace: dynamictools

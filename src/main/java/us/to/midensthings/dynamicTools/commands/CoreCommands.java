@@ -37,6 +37,7 @@ import us.to.midensthings.dynamicTools.util.RomanNumerals;
 import us.to.midensthings.dynamicTools.util.Schedulers;
 import us.to.midensthings.dynamicTools.tools.ToolMaterial;
 import us.to.midensthings.dynamicTools.tools.ToolType;
+import us.to.midensthings.dynamicTools.util.AdminNotifications;
 import us.to.midensthings.dynamicTools.util.ItemManager;
 
 import java.util.Locale;
@@ -115,6 +116,10 @@ public class CoreCommands {
                     .executes(ctx -> openForSender(ctx, ToolInspector::new)))
             .then(Commands.literal("reload").requires(source -> source.getSender().hasPermission("dynamictools.commands.reload"))
                     .executes(ctx -> reloadCommand(ctx.getSource().getSender())))
+            // /dt acknowledge <notice>, from the "I understand" button of admin notices that keep showing until they're acknowledged
+            .then(Commands.literal("acknowledge").requires(source -> source.getSender().hasPermission(AdminNotifications.PERMISSION))
+                    .then(Commands.argument("notice", StringArgumentType.word()).suggests(this::noticeSuggestions)
+                            .executes(ctx -> acknowledgeCommand(ctx.getSource().getSender(), StringArgumentType.getString(ctx, "notice")))))
             .then(Commands.literal("generateTextures").requires(source -> source.getSender().hasPermission("dynamictools.commands.generatetextures"))
                     .executes(ctx -> generateTexturesCommand(ctx.getSource().getSender())))
             .then(Commands.literal("open").requires(source -> source.getSender().hasPermission("dynamictools.commands.open"))
@@ -554,4 +559,23 @@ public class CoreCommands {
         return builder.buildFuture();
     }
 
+
+    private int acknowledgeCommand(CommandSender sender, String notice) {
+        if (plugin.getAdminNotifications().acknowledge(notice)) {
+            sender.sendMessage(MiniMessage.miniMessage().deserialize("<green>Got it, that notice won't be shown again."));
+        } else {
+            sender.sendMessage(MiniMessage.miniMessage().deserialize("<red>There's no notice called " + notice.replace("<", "") + " waiting to be acknowledged."));
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private CompletableFuture<Suggestions> noticeSuggestions(CommandContext<CommandSourceStack> ctx, SuggestionsBuilder builder) {
+        String remaining = builder.getRemainingLowerCase();
+        for (String notice : plugin.getAdminNotifications().getPendingNotices()) {
+            if (notice.startsWith(remaining)) {
+                builder.suggest(notice);
+            }
+        }
+        return builder.buildFuture();
+    }
 }

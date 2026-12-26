@@ -1,8 +1,8 @@
 package us.to.midensthings.dynamicTools.modifiers;
 
 /***
- * Which part of a tool a material is used in: the primary part (head, blade or armor frame), the secondary part
- * (handle or armor core) or the tertiary part (binding). Modifiers can be limited to materials in some of these.
+ * Which part of a tool a material is used in: the primary part (e.g. a head or blade), the secondary part
+ * (e.g. a handle) or the tertiary part (e.g. a binding). Modifiers can be limited to materials in some of these.
  */
 public enum PartSlot {
     PRIMARY,

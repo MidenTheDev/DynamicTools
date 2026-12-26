@@ -14,6 +14,7 @@ import us.to.midensthings.dynamicTools.compat.ReliqueCompat;
 import us.to.midensthings.dynamicTools.util.NamespacedKeys;
 import us.to.midensthings.dynamicTools.util.TypeSets;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -72,7 +73,7 @@ public record CustomAttribute(String id, NamespacedKey key, boolean displayOnToo
 
     /***
      * @return the tool types from valid-tool-types, or every tool type if the list is empty or missing.
-     * Unknown tool types are skipped with a warning.
+     * Unknown tool types are skipped with a warning, or a debug message for armor from before it moved to DTArmorAddon.
      */
     private static Set<ToolType> loadToolTypes(List<String> names, String id) {
         if (names.isEmpty()) {
@@ -80,17 +81,32 @@ public record CustomAttribute(String id, NamespacedKey key, boolean displayOnToo
             return TypeSets.all;
         }
         Set<ToolType> toolTypes = new HashSet<>();
+        List<String> unknown = new ArrayList<>();
+        List<String> legacyArmor = new ArrayList<>();
         for (String name : names) {
             ToolType toolType = ToolType.fromId(name);
-            if (toolType == null) {
-                plugin.getLogger().warning("Unknown tool type " + name + " in valid-tool-types of custom attribute " + id
-                        + ". Use one of " + ToolType.values());
-            } else {
+            if (toolType != null) {
                 toolTypes.add(toolType);
+            } else if (DynamicTools.ARMOR_TOOL_IDS.contains(name.toLowerCase(Locale.ROOT))) {
+                legacyArmor.add(name);
+            } else {
+                unknown.add(name);
             }
         }
+        if (!legacyArmor.isEmpty()) {
+            plugin.debug("Ignoring " + String.join(", ", legacyArmor) + " in valid-tool-types of custom attribute " + id
+                    + ", as DTArmorAddon isn't installed");
+        }
+        if (!unknown.isEmpty()) {
+            plugin.getLogger().warning("Unknown tool types " + String.join(", ", unknown) + " in valid-tool-types of custom attribute " + id
+                    + ". Use any of " + ToolType.values());
+        }
         if (toolTypes.isEmpty()) {
-            plugin.getLogger().warning("Custom attribute " + id + " has no valid tool types, so no tools will get it");
+            if (unknown.isEmpty()) {
+                plugin.debug("Custom attribute " + id + " only goes on armor, so no tools will get it until DTArmorAddon is installed");
+            } else {
+                plugin.getLogger().warning("Custom attribute " + id + " has no valid tool types, so no tools will get it");
+            }
         }
         return toolTypes;
     }
